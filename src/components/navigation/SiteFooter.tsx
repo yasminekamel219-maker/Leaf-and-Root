@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router";
 import { BrandLogo } from "../brand/BrandLogo";
+import { useSession } from "../../auth/SessionProvider";
 
 const footerSections = [
   {
@@ -42,6 +43,14 @@ const footerSections = [
 ];
 
 export const SiteFooter: React.FC = () => {
+  const { session } = useSession();
+  const sections = footerSections.flatMap((section) => {
+    if (section.title !== "Account" || session.status === "guest") return [section];
+    if (session.status === "authenticated")
+      return [{ ...section, items: [["Your account", "/login"]] }];
+    return [];
+  });
+
   return (
     <footer className="bg-forest-950 text-white">
       <div className="container-shell grid gap-12 py-16 lg:grid-cols-[1.25fr_2fr]">
@@ -54,7 +63,7 @@ export const SiteFooter: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 xl:grid-cols-5">
-          {footerSections.map((section) => (
+          {sections.map((section) => (
             <div key={section.title}>
               <h2 className="text-sm font-semibold text-white">{section.title}</h2>
               <ul className="mt-4 space-y-3">

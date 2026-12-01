@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from "react-router";
 import { BrandLogo } from "../brand/BrandLogo";
 import { Button } from "../ui/Button";
 import { Menu, X } from "lucide-react";
+import { useSession } from "../../auth/SessionProvider";
 
 const navItems = [
   { label: "Home", to: "/" },
@@ -18,6 +19,68 @@ export const SiteHeader: React.FC = () => {
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const location = useLocation();
+  const { session, signOut, retry } = useSession();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
+  async function handleSignOut() {
+    setIsSigningOut(true);
+    setSignOutFailed(false);
+    try {
+      await signOut();
+      setMenuOpen(false);
+    } catch {
+      setSignOutFailed(true);
+    } finally {
+      setIsSigningOut(false);
+    }
+  }
+
+  function accountActions(mobile: boolean) {
+    const size = mobile ? "md" : "sm";
+    if (session.status === "authenticated") {
+      return (
+        <>
+          <Link
+            to="/login"
+            className="truncate rounded-sm text-sm font-semibold text-forest-900 focus-visible:outline-forest-600"
+            title={session.user.name}
+          >
+            {session.user.name}
+          </Link>
+          <Button
+            type="button"
+            variant="outline"
+            size={size}
+            disabled={isSigningOut}
+            onClick={handleSignOut}
+          >
+            {isSigningOut ? "Signing out…" : "Sign out"}
+          </Button>
+        </>
+      );
+    }
+    if (session.status === "guest") {
+      return (
+        <>
+          <Button to="/login" variant={mobile ? "outline" : "ghost"} size={size}>
+            Log in
+          </Button>
+          <Button to="/signup" size={size}>
+            Sign up
+          </Button>
+        </>
+      );
+    }
+    if (session.status === "unavailable") {
+      return (
+        <Button type="button" variant="outline" size={size} onClick={retry}>
+          Retry session
+        </Button>
+      );
+    }
+    return null;
+  }
 
   // Close menu on navigation
   useEffect(() => {
@@ -81,13 +144,8 @@ export const SiteHeader: React.FC = () => {
         </nav>
 
         {/* Desktop Auth Buttons */}
-        <div className="hidden items-center gap-3 xl:flex">
-          <Button to="/login" variant="ghost" size="sm">
-            Log in
-          </Button>
-          <Button to="/signup" size="sm">
-            Sign up
-          </Button>
+        <div className="hidden min-w-0 max-w-52 items-center gap-3 xl:flex">
+          {accountActions(false)}
         </div>
 
         {/* Mobile Hamburger Button */}
@@ -102,6 +160,11 @@ export const SiteHeader: React.FC = () => {
           {menuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
         </button>
       </div>
+      {signOutFailed && (
+        <p role="alert" className="container-shell pb-3 text-sm text-error-strong">
+          Unable to sign out. Please try again.
+        </p>
+      )}
 
       {/* Mobile Drawer */}
       {menuOpen && (
@@ -126,12 +189,11 @@ export const SiteHeader: React.FC = () => {
                 {item.label}
               </NavLink>
             ))}
-            <div className="mt-3 grid grid-cols-2 gap-3 border-t border-divider pt-4">
-              <Button to="/login" variant="outline">
-                Log in
-              </Button>
-              <Button to="/signup">Sign up</Button>
-            </div>
+            {session.status !== "checking" && (
+              <div className="mt-3 grid grid-cols-2 items-center gap-3 border-t border-divider pt-4">
+                {accountActions(true)}
+              </div>
+            )}
           </nav>
         </div>
       )}

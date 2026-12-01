@@ -10,6 +10,9 @@ import { CommunityModule } from "./community/community.module.js";
 import { CareModule } from "./care/care.module.js";
 import { CatalogModule } from "./catalog/catalog.module.js";
 import { authThrottlers } from "./auth/auth-rate-limit.js";
+import { PostgresThrottlerStorage } from "./auth/rate-limit.storage.js";
+import { clientIp } from "./common/client-ip.js";
+import { PrismaService } from "./prisma/prisma.service.js";
 import { getEnv } from "./config/env.js";
 import { HealthController } from "./health.controller.js";
 import { createPinoHttpOptions } from "./logging/logger.config.js";
@@ -27,7 +30,12 @@ import { UsersModule } from "./users/users.module.js";
     }),
     // Read at app creation (not import time) so configuration and tests can change the limits.
     ThrottlerModule.forRootAsync({
-      useFactory: () => [{ ttl: minutes(1), limit: 100 }, ...authThrottlers(getEnv())],
+      inject: [PrismaService],
+      useFactory: (prisma: PrismaService) => ({
+        throttlers: [{ ttl: minutes(1), limit: 100 }, ...authThrottlers(getEnv())],
+        storage: new PostgresThrottlerStorage(prisma),
+        getTracker: (request: Record<string, any>) => clientIp(request),
+      }),
     }),
     PrismaModule,
     AuthModule,

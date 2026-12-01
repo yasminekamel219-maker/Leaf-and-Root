@@ -298,3 +298,14 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([actorId, createdAt])
 }
+
+/// Shared fixed-window counters for the credential throttlers (login, register, password change), so
+/// limits hold across every API instance and restart. `key` is the throttler's SHA-256 key: no raw
+/// IP or email is stored. Expired rows are reset in place and swept opportunistically.
+model RateLimitBucket {
+  key       String   @id @db.VarChar(128)
+  hits      Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import { Link } from "react-router";
+import { useSession } from "../auth/SessionProvider";
 import { Button } from "../components/ui/Button";
 import { Badge } from "../components/ui/Badge";
 import { SectionHeading } from "../components/ui/SectionHeading";
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 
 export const PlantCareAiPage: React.FC = () => {
+  const { session } = useSession();
   const [activeTab, setActiveTab] = useState<"identify" | "health" | "care">("identify");
   const [sensorToggle, setSensorToggle] = useState<"sensor" | "manual">("sensor");
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -55,7 +57,9 @@ export const PlantCareAiPage: React.FC = () => {
       const response = await fetch("/api/photo-submissions", { method: "POST", body: formData });
       if (!response.ok) throw new Error("The photo review service is not available yet.");
       setUploadState("sent");
-      setUploadMessage("Your photo has been submitted and will appear on the site after admin approval.");
+      setUploadMessage(
+        "Your photo has been submitted and will appear on the site after admin approval.",
+      );
       setSubmissionFile(null);
       if (submissionPreview) URL.revokeObjectURL(submissionPreview);
       setSubmissionPreview(null);
@@ -280,15 +284,28 @@ export const PlantCareAiPage: React.FC = () => {
                         <X className="size-4" />
                       </button>
                     </div>
-                    <img src={submissionPreview} alt="Selected plant for admin review" className="w-full max-h-56 object-contain rounded-lg bg-sand/40" />
-                    <p className="text-xs text-text-secondary">The photo will be sent for admin review. It will not be sent to the AI.</p>
-                    <Button type="button" onClick={submitPhotoForReview} disabled={uploadState === "sending"}>
+                    <img
+                      src={submissionPreview}
+                      alt="Selected plant for admin review"
+                      className="w-full max-h-56 object-contain rounded-lg bg-sand/40"
+                    />
+                    <p className="text-xs text-text-secondary">
+                      The photo will be sent for admin review. It will not be sent to the AI.
+                    </p>
+                    <Button
+                      type="button"
+                      onClick={submitPhotoForReview}
+                      disabled={uploadState === "sending"}
+                    >
                       {uploadState === "sending" ? "Submitting..." : "Confirm and submit"}
                     </Button>
                   </div>
                 )}
                 {uploadMessage && (
-                  <p className={`text-sm flex items-center gap-2 ${uploadState === "sent" ? "text-forest-700" : "text-text-secondary"}`} role="status">
+                  <p
+                    className={`text-sm flex items-center gap-2 ${uploadState === "sent" ? "text-forest-700" : "text-text-secondary"}`}
+                    role="status"
+                  >
                     {uploadState === "sent" && <CheckCircle2 className="size-4" />}
                     {uploadMessage}
                   </p>
@@ -771,9 +788,11 @@ export const PlantCareAiPage: React.FC = () => {
           />
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
-            <Button to="/signup" size="lg">
-              Start your plant collection
-            </Button>
+            {session.status === "guest" && (
+              <Button to="/signup" size="lg">
+                Start your plant collection
+              </Button>
+            )}
             <Button to="/blogs" size="lg" variant="outline">
               Browse botanical guides
             </Button>

@@ -1,23 +1,33 @@
 # Deploying Leaf & Root at zero cost
 
-**Status on 2026-12-01 (Cairo):** [the existing Vercel frontend](https://leaf-and-root-kohl.vercel.app/) serves
-the prototype over HTTPS. Its `/api/v1/health` returns `404`. A public Render API and Neon demo database
-are pending. Locally, the production Docker image booted, all 10 migrations applied to fresh PostgreSQL 17,
-all 37 smoke checks passed, and Swagger returned `404` in production mode. The same-origin rewrite is
-covered by the PostgreSQL integration suite using a local proxy.
+**Demo status on 2026-12-01 (Cairo).** The React frontend and the Dockerized NestJS API are deployed on
+Vercel Hobby. PostgreSQL 17 runs in a dedicated Leaf & Root project on Neon Free. All 10 Prisma
+migrations applied, and the public demo passed all 37 smoke checks using synthetic data.
 
-**Account setup required:** Sign in to the Render dashboard and connect the public fork using a workspace
-with no payment method. The connected Neon organization is on Launch. Connect a Free Neon organization
-with room for a new dedicated PostgreSQL 17 demo project. For the existing Vercel project, its owner must
-resolve the authorization indicated by the Vercel check on
-[upstream PR #2](https://github.com/yasminekamel219-maker/Leaf-and-Root/pull/2). An authenticated personal
-Hobby scope is available for a separate fork-based frontend after the Render health endpoint is verified.
+- [Demo frontend](https://leaf-and-root-web-demo.vercel.app/)
+- [Health through the frontend rewrite](https://leaf-and-root-web-demo.vercel.app/api/v1/health)
+- [Direct API health](https://leaf-and-root-api-demo.vercel.app/api/v1/health)
+- [Upstream source commit](https://github.com/yasminekamel219-maker/Leaf-and-Root/commit/1f2b2e3e69874f3ead024c595aed793d51fb2d19)
+
+The demo projects were deployed with the Vercel CLI from the merged source. The API deploy uses a copy of
+`server/Dockerfile` at the deploy root as `Dockerfile.vercel`, with the same repository-root build context.
+It uses the Container Runtime in Frankfurt, `PORT=3001`, `NODE_ENV=production`, `SWAGGER_ENABLED=false`,
+`DATABASE_POOL_MAX=5`, `TRUST_PROXY=0` and the exact demo frontend origin in `CORS_ALLOWED_ORIGINS`.
+`DATABASE_URL` is a Vercel production secret and points to the dedicated Neon pooler with certificate
+verification. The React deploy uses `vercel.json.example` with the verified API host as the destination
+for `/api/:path*`. A Git push does not automatically redeploy either demo project.
+
+The [original frontend](https://leaf-and-root-kohl.vercel.app/) serves its existing deployment.
+The Render and Northflank accounts requested card verification before creating a service. The Render
+configuration remains documented below for environments where its billing requirements are acceptable.
 
 Hard rule for this project: **$0 per month, no credit card, no paid plan, no usage-based overage.** Stay on
 the free plans below and re-check their current limits on each provider's pricing page before launch
 (free-plan terms change).
 
 ## 1. Architecture
+
+The diagram below shows the Render configuration. The published demo uses Vercel Container Runtime for the API.
 
 ```
 Browser ──HTTPS──▶ Vercel Hobby (React/Vite static build)        https://<app>.vercel.app
@@ -38,8 +48,8 @@ Why this shape:
   Host-rewriting proxy; CSRF still blocks cross-site writes).
 - **The Vite dev proxy does not exist in production.** `vite.config.ts`'s `/api` proxy only runs in `vite dev`;
   the static build needs the Vercel rewrite above.
-- **No paid add-ons.** No Redis, queues, object storage or email provider are used. Rate-limit counters are
-  in memory, which is correct for a single free instance.
+- **No paid add-ons.** No Redis, queues, object storage or email provider are used. Login, register and password-change
+  counters live in PostgreSQL (`RateLimitBucket`), so they hold across instances; the general per-minute limit stays in memory.
 
 Free-plan behaviour to expect (verify current terms):
 
@@ -76,6 +86,7 @@ send users' passwords and cookies there.
 | `DATABASE_URL` | Neon **pooled** URL (host contains `-pooler`) ending in `?sslmode=require`. The app refuses to start in production with a remote database without `sslmode=require`/`verify-full`. If you see an error about `channel_binding`, remove that parameter |
 | `CORS_ALLOWED_ORIGINS` | Your Vercel origin, e.g. `https://leaf-and-root.vercel.app` (exact origin, no path). Needed because the rewrite changes `Host`: browsers that omit `Sec-Fetch-Site` are then judged by `Origin`, and listed origins are trusted for CSRF |
 | `TRUST_PROXY` | Number of proxy hops in front of the API. Leave `0` until measured (see §7). With `0`, everyone shares one IP for rate limiting, so login limits apply to all users together |
+| `CLIENT_IP_HEADER` | On Vercel set `x-vercel-forwarded-for`: Vercel overwrites it with the caller IP, so clients cannot spoof it, and it wins over `TRUST_PROXY` for rate limiting. Leave unset on Render. Never name a header clients can send unchanged |
 | `DATABASE_POOL_MAX` | `5` (small, free-tier friendly) |
 | `PORT` | Set automatically by Render; the app listens on it |
 | `LOG_LEVEL` | `info` |

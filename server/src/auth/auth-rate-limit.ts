@@ -1,6 +1,7 @@
 import { type ExecutionContext, SetMetadata } from "@nestjs/common";
 import { minutes, type ThrottlerOptions } from "@nestjs/throttler";
 import type { Env } from "../config/env.js";
+import { clientIp } from "../common/client-ip.js";
 import { extractSessionToken } from "./session-auth.guard.js";
 import { hashSessionToken } from "./session-token.js";
 
@@ -20,7 +21,7 @@ export const PasswordChangeAttempt = () => SetMetadata(PASSWORD_CHANGE, true);
 const notAPasswordChange = (context: ExecutionContext): boolean =>
   !Reflect.getMetadata(PASSWORD_CHANGE, context.getHandler());
 
-type TrackedRequest = { ip?: string; body?: { email?: unknown } };
+type TrackedRequest = { ip?: string; headers?: Record<string, string | string[] | undefined>; body?: { email?: unknown } };
 
 /** Same normalisation as the request schema, so "A@x.com" and "a@x.com " share a bucket. */
 function requestEmail(request: TrackedRequest): string {
@@ -59,7 +60,7 @@ export function authThrottlers(
       ttl: window,
       limit: 5,
       skipIf: notAnAuthAttempt,
-      getTracker: (request: TrackedRequest) => `${requestEmail(request)}|${request.ip ?? ""}`,
+      getTracker: (request: TrackedRequest) => `${requestEmail(request)}|${clientIp(request)}`,
     },
     {
       name: "authAccount",
@@ -69,7 +70,7 @@ export function authThrottlers(
       // Without an email the request fails validation anyway; fall back to the IP so that
       // email-less requests never share one global bucket.
       getTracker: (request: TrackedRequest) =>
-        requestEmail(request) || `no-email|${request.ip ?? ""}`,
+        requestEmail(request) || `no-email|${clientIp(request)}`,
     },
   ];
 }

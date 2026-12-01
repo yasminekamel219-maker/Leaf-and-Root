@@ -23,6 +23,18 @@ const envSchema = z.object({
    * the measured hop count of the real deployment.
    */
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+  /**
+   * Optional header the hosting platform overwrites with the real client IP (Vercel:
+   * `x-vercel-forwarded-for`). When set it wins over TRUST_PROXY for rate limiting. Never name a
+   * header that clients can send unchanged.
+   */
+  CLIENT_IP_HEADER: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9-]+$/, "must be a header name such as x-vercel-forwarded-for")
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
   /** Maximum PostgreSQL connections per API process (keep small on free tiers). */
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   DATABASE_URL: z

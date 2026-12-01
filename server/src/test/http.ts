@@ -14,6 +14,9 @@ export type TestApp = {
 
 export async function startTestApp(): Promise<TestApp> {
   const app = await createApp();
+  // Rate-limit counters live in PostgreSQL; each test app starts with empty windows, as a fresh
+  // process would with in-memory counters. Test database only (enforced by resolveTestDatabaseUrl).
+  await app.get(PrismaService).$executeRaw`TRUNCATE "RateLimitBucket"`;
   await app.listen(0, "127.0.0.1");
   return {
     app,

@@ -2,30 +2,32 @@ import React, { useState } from "react";
 import { Link } from "react-router";
 import { Button } from "../components/ui/Button";
 import { Badge } from "../components/ui/Badge";
-import { Check, ShieldCheck, ArrowRight } from "lucide-react";
+import { Check, ShieldCheck } from "lucide-react";
+import { useSession } from "../auth/SessionProvider";
 
-type AuthPayload = { email: string; password: string; name?: string };
-
-async function submitAuth(path: "login" | "register", payload: AuthPayload) {
-  const response = await fetch(`/api/v1/auth/${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: { message?: string };
-    } | null;
-    throw new Error(
-      body?.error?.message ?? "We could not complete your request. Please try again.",
+function SessionCheck() {
+  const { session, retry } = useSession();
+  if (session.status === "checking") {
+    return (
+      <p role="status" className="text-sm text-text-secondary">
+        Checking your session…
+      </p>
     );
   }
+  return (
+    <div className="space-y-3">
+      <p role="alert" className="text-sm text-error-strong">
+        We couldn’t check your session.
+      </p>
+      <Button type="button" variant="outline" size="sm" onClick={retry}>
+        Try again
+      </Button>
+    </div>
+  );
 }
 
 export const LoginPage: React.FC = () => {
-  const [submitted, setSubmitted] = useState(false);
+  const { session, authenticate } = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -36,8 +38,8 @@ export const LoginPage: React.FC = () => {
     setError("");
     setIsSubmitting(true);
     try {
-      await submitAuth("login", { email, password });
-      setSubmitted(true);
+      await authenticate("login", { email, password });
+      setPassword("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to sign in.");
     } finally {
@@ -54,21 +56,23 @@ export const LoginPage: React.FC = () => {
             <h1 className="text-2xl font-semibold text-forest-950">
               Welcome back to Leaf &amp; Root
             </h1>
-            <p className="text-xs text-text-secondary">
-              Sign in to review your saved plants, schedules, and care logs.
-            </p>
+            {session.status !== "authenticated" && (
+              <p className="text-xs text-text-secondary">
+                Sign in to review your saved plants, schedules, and care logs.
+              </p>
+            )}
           </div>
 
-          {submitted ? (
+          {session.status === "authenticated" ? (
             <div className="p-5 bg-success-soft border border-success-border rounded-xl text-center text-xs text-success-strong space-y-3">
               <Check className="size-6 mx-auto text-success-strong" />
               <p className="font-semibold text-sm">Welcome back!</p>
-              <p>You have signed in to your plant care workspace.</p>
+              <p>You’re signed in as {session.user.name}.</p>
               <Button to="/plant-care-ai" size="sm" fullWidth={true}>
                 Go to Plant Care &amp; AI
               </Button>
             </div>
-          ) : (
+          ) : session.status === "guest" ? (
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               <div>
                 <label className="font-semibold block mb-1 text-forest-950">Email Address</label>
@@ -117,6 +121,8 @@ export const LoginPage: React.FC = () => {
                 </Link>
               </p>
             </form>
+          ) : (
+            <SessionCheck />
           )}
         </div>
       </div>
@@ -125,6 +131,7 @@ export const LoginPage: React.FC = () => {
 };
 
 export const SignupPage: React.FC = () => {
+  const { session, authenticate } = useSession();
   const [submitted, setSubmitted] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -137,8 +144,9 @@ export const SignupPage: React.FC = () => {
     setError("");
     setIsSubmitting(true);
     try {
-      await submitAuth("register", { name, email, password });
+      await authenticate("register", { name, email, password });
       setSubmitted(true);
+      setPassword("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to create account.");
     } finally {
@@ -159,16 +167,18 @@ export const SignupPage: React.FC = () => {
             </p>
           </div>
 
-          {submitted ? (
+          {session.status === "authenticated" ? (
             <div className="p-5 bg-success-soft border border-success-border rounded-xl text-center text-xs text-success-strong space-y-3">
               <Check className="size-6 mx-auto text-success-strong" />
-              <p className="font-semibold text-sm">Account created successfully!</p>
-              <p>Your plant care profile is ready to explore.</p>
+              <p className="font-semibold text-sm">
+                {submitted ? "Account created successfully!" : "You’re already signed in"}
+              </p>
+              <p>You’re signed in as {session.user.name}.</p>
               <Button to="/plant-care-ai" size="sm" fullWidth={true}>
                 Open Plant Care &amp; AI
               </Button>
             </div>
-          ) : (
+          ) : session.status === "guest" ? (
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               <div>
                 <label className="font-semibold block mb-1 text-forest-950">Your Full Name</label>
@@ -235,6 +245,8 @@ export const SignupPage: React.FC = () => {
                 </Link>
               </p>
             </form>
+          ) : (
+            <SessionCheck />
           )}
         </div>
       </div>

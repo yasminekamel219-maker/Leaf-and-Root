@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
+// NFC like the rate limiter (auth-rate-limit.ts), so one address never has two spellings or buckets.
+const email = z.string().trim().normalize("NFC").toLowerCase().pipe(z.email().max(254));
 const password = z.string().min(10).max(128);
 
 export const registerSchema = z

@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router";
+import { useSession } from "../../auth/SessionProvider";
 import { Button } from "../ui/Button";
 import { Badge } from "../ui/Badge";
 import { SectionHeading } from "../ui/SectionHeading";
@@ -220,6 +221,7 @@ function TextLink({
 /* 1. HERO SECTION */
 export const HeroSection: React.FC = () => {
   const image = siteImages.hero;
+  const { session } = useSession();
   return (
     <section className="overflow-hidden border-b border-divider bg-warm-ivory">
       <div className="container-shell grid items-center gap-12 py-14 lg:min-h-[44rem] lg:grid-cols-12 lg:py-18">
@@ -233,9 +235,16 @@ export const HeroSection: React.FC = () => {
             its routine organized in one place.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Button to="/signup" size="lg">
-              Start your plant collection
-            </Button>
+            {session.status === "authenticated" && (
+              <Button to="/plant-care-ai" size="lg">
+                Open Plant Care
+              </Button>
+            )}
+            {session.status === "guest" && (
+              <Button to="/signup" size="lg">
+                Start your plant collection
+              </Button>
+            )}
             <Button href="#how-it-works" size="lg" variant="outline">
               See how Leaf &amp; Root works
             </Button>
