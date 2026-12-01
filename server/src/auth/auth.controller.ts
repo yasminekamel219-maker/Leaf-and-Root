@@ -28,7 +28,6 @@ import {
   ApiUnprocessableEntityResponse,
 } from "@nestjs/swagger";
 import type { Request } from "express";
-import { getEnv } from "../config/env.js";
 import { parseBody } from "../common/parse-body.js";
 import {
   bearerEnvelopeOpenApiSchema,
@@ -45,7 +44,10 @@ import {
   extractSessionToken,
   SESSION_COOKIE,
   SessionAuthGuard,
+  sessionCookieName,
 } from "./session-auth.guard.js";
+import { clearSessionCookie, setSessionCookie } from "./session-cookie.js";
+import { RlsExempt } from "../prisma/rls.interceptor.js";
 
 const transportHeader: ApiHeaderOptions = {
   name: "X-Auth-Transport",
@@ -64,6 +66,8 @@ const successSchema: OpenApiSchema = {
 type SessionResult = { user: PublicUser; token: string; expiresAt: Date };
 
 @ApiTags("auth")
+// Register/login create sessions before a user is known, and logout works from the token alone.
+@RlsExempt()
 @Controller("auth")
 export class AuthController {
   constructor(
@@ -108,6 +112,19 @@ export class AuthController {
     return this.sessionResponse(result, transport, response);
   }
 
+  @Get("session")
+  @ApiOperation({
+    summary: "Who is signed in (never 401)",
+    description:
+      "For web clients restoring state on page load: `user` is null for anonymous visitors, and `isAdmin` " +
+      "tells the UI whether to show admin navigation. The server still re-checks the role on every admin call.",
+  })
+  @ApiCookieAuth(SESSION_COOKIE)
+  @ApiOkResponse({ description: "{ data: { user: User | null, isAdmin: boolean } }" })
+  async session(@Req() request: Request) {
+    return { data: await this.authService.describeSession(extractSessionToken(request, sessionCookieName())) };
+  }
+
   @Get("me")
   @UseGuards(SessionAuthGuard)
   @ApiOperation({ summary: "Return the authenticated user" })
@@ -134,8 +151,8 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: unknown,
   ): Promise<void> {
-    await this.authService.logout(extractSessionToken(request));
-    this.adapterHost.httpAdapter.clearCookie(response, SESSION_COOKIE, { path: "/" });
+    await this.authService.logout(extractSessionToken(request, sessionCookieName()));
+    clearSessionCookie(this.adapterHost.httpAdapter, response);
   }
 
   private sessionResponse(
@@ -146,13 +163,7 @@ export class AuthController {
     if (transport?.toLowerCase() === "bearer") {
       return { data: { user, token, expiresAt } };
     }
-    this.adapterHost.httpAdapter.setCookie(response, SESSION_COOKIE, token, {
-      httpOnly: true,
-      secure: getEnv().NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      expires: expiresAt,
-    });
+    setSessionCookie(this.adapterHost.httpAdapter, response, token, expiresAt);
     return { data: { user } };
   }
 }

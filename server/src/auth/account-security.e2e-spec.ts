@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { apiClient, jsonRequest, PASSWORD, registerUser, type TestApp, startTestApp } from "../test/http.js";
+import { apiClient, jsonRequest, PASSWORD, registerUser, sessionCookie, type TestApp, startTestApp } from "../test/http.js";
 
 type Json = Record<string, any>;
 const body = async (response: Response) => (await response.json()) as Json;
@@ -93,7 +93,9 @@ describe("account security: sessions and password change", () => {
     expect((await body(response)).data).toEqual({ revoked: 2 });
     expect((await asBearer(a.token, "/auth/me")).status).toBe(401);
     expect((await asBearer(b.token, "/auth/me")).status).toBe(401);
-    expect((await api("/auth/me", { as: user })).status).toBe(200);
+    // The caller's own token was rotated: a copy of the old cookie is dead, the new one works.
+    expect((await api("/auth/me", { as: user })).status).toBe(401);
+    expect((await api("/auth/me", { as: { cookie: sessionCookie(response) } })).status).toBe(200);
     expect((await api("/auth/me", { as: other })).status).toBe(200);
   });
 
@@ -108,13 +110,16 @@ describe("account security: sessions and password change", () => {
     });
     expect(response.status).toBe(200);
     expect((await body(response)).data).toEqual({ revokedSessions: 1 });
+    const rotated = { cookie: sessionCookie(response) };
 
     const after = (await t.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).passwordHash;
     expect(after).not.toBe(before);
     expect(after.startsWith("scrypt$65536$8$2$")).toBe(true);
     expect(after).not.toContain(NEW_PASSWORD);
     expect((await asBearer(phone.token, "/auth/me")).status).toBe(401);
-    expect((await api("/auth/me", { as: user })).status).toBe(200);
+    // A stolen copy of the session that made the change dies with it; the caller keeps working.
+    expect((await api("/auth/me", { as: user })).status).toBe(401);
+    expect((await api("/auth/me", { as: rotated })).status).toBe(200);
     expect((await loginBearer(user.email, PASSWORD)).status).toBe(401);
     expect((await loginBearer(user.email, NEW_PASSWORD)).status).toBe(200);
   });
@@ -141,5 +146,33 @@ describe("account security: sessions and password change", () => {
   ])("rejects %s with 422", async (_label, payload) => {
     const user = await registerUser(t.baseUrl, "Validation");
     expect((await api("/auth/password", { as: user, body: payload })).status).toBe(422);
+  });
+});
+
+describe("account security: bearer clients get the rotated token", () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await startTestApp();
+  });
+  afterAll(() => t.close());
+
+  it("returns a fresh token on password change and kills the old one", async () => {
+    const user = await registerUser(t.baseUrl, "Bearer Rotator");
+    const login = await jsonRequest(t.baseUrl, "/api/v1/auth/login", {
+      body: { email: user.email, password: PASSWORD },
+      headers: { "x-auth-transport": "bearer" },
+    });
+    const oldToken = (await body(login)).data.token as string;
+    const response = await jsonRequest(t.baseUrl, "/api/v1/auth/password", {
+      body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+      headers: { authorization: `Bearer ${oldToken}` },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    const data = (await body(response)).data;
+    expect(data.revokedSessions).toBe(1); // the registration cookie session
+    const me = (token: string) => jsonRequest(t.baseUrl, "/api/v1/auth/me", { headers: { authorization: `Bearer ${token}` } });
+    expect((await me(oldToken)).status).toBe(401);
+    expect((await me(data.token)).status).toBe(200);
   });
 });

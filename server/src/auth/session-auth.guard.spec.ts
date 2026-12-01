@@ -23,12 +23,17 @@ describe("extractSessionToken", () => {
     ).toBe("fresh");
   });
 
-  it("does not fall back to the cookie when the Authorization scheme is unsupported", () => {
+  it("ignores a non-Bearer Authorization header so it cannot hide the session cookie", () => {
     expect(
-      extractSessionToken(
-        request({ authorization: "Basic abc", cookie: "leaf_root_session=stale" }),
-      ),
-    ).toBeUndefined();
+      extractSessionToken(request({ authorization: "Basic abc", cookie: "leaf_root_session=live" })),
+    ).toBe("live");
+    expect(extractSessionToken(request({ authorization: "Basic abc" }))).toBeUndefined();
+  });
+
+  it("reads only the cookie name it is given (the __Host- name in production)", () => {
+    const both = request({ cookie: "leaf_root_session=plain; __Host-leaf_root_session=host" });
+    expect(extractSessionToken(both, "__Host-leaf_root_session")).toBe("host");
+    expect(extractSessionToken(request({ cookie: "leaf_root_session=plain" }), "__Host-leaf_root_session")).toBeUndefined();
   });
 
   it("treats a cookie with invalid percent-encoding as no credentials instead of throwing", () => {

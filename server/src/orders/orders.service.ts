@@ -51,10 +51,11 @@ export class OrdersService {
         DELETE FROM "CartItem" WHERE "userId" = ${userId}::uuid RETURNING "productId", "quantity"`;
       if (lines.length === 0) throw new ConflictException({ code: "CART_EMPTY", message: "Your cart is empty" });
 
-      const products = await tx.product.findMany({
-        where: { id: { in: lines.map((line) => line.productId) } },
-        select: { id: true, name: true, priceCents: true, isActive: true },
-      });
+      // FOR SHARE: an admin deactivation or price change waits for this checkout (or wins before it),
+      // so an order never snapshots a product state that was already replaced.
+      const products = await tx.$queryRaw<{ id: string; name: string; priceCents: number; isActive: boolean }[]>`
+        SELECT "id", "name", "priceCents", "isActive" FROM "Product"
+        WHERE "id" = ANY(${lines.map((line) => line.productId)}::uuid[]) FOR SHARE`;
       const byId = new Map(products.map((product) => [product.id, product]));
       const unavailable = lines.filter((line) => !byId.get(line.productId)?.isActive).map((line) => line.productId);
       if (unavailable.length > 0) {

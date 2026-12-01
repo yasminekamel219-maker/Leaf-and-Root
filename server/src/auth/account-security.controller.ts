@@ -17,7 +17,8 @@ import { Authenticated } from "./auth.decorators.js";
 import { PasswordChangeAttempt } from "./auth-rate-limit.js";
 import { changePasswordSchema } from "./auth.schemas.js";
 import { AuthService } from "./auth.service.js";
-import { type AuthenticatedRequest, SESSION_COOKIE } from "./session-auth.guard.js";
+import type { AuthenticatedRequest } from "./session-auth.guard.js";
+import { clearSessionCookie, setSessionCookie, usesBearer } from "./session-cookie.js";
 
 const sessionSchema = objectSchema({
   id: uuidProp,
@@ -63,16 +64,21 @@ export class AccountSecurityController {
   ): Promise<void> {
     await this.authService.revokeSession(request.auth.user.id, id);
     if (id === request.auth.sessionId) {
-      this.adapterHost.httpAdapter.clearCookie(response, SESSION_COOKIE, { path: "/" });
+      clearSessionCookie(this.adapterHost.httpAdapter, response);
     }
   }
 
   @Post("sessions/revoke-others")
   @HttpCode(200)
-  @ApiOperation({ summary: "Sign out every other device (keeps this session)" })
+  @ApiOperation({ summary: "Sign out every other device",
+    description:
+      "Deletes every session of the account and issues this caller a new one (new cookie, or `token` in the " +
+      "body for bearer clients), so a copied token of this session dies too.",
+  })
   @ApiOkResponse({ schema: envelopeOf("revoked", { type: "integer", minimum: 0 }) })
-  async revokeOthers(@Req() request: AuthenticatedRequest) {
-    return { data: await this.authService.revokeOtherSessions(request.auth.user.id, request.auth.sessionId) };
+  async revokeOthers(@Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: unknown) {
+    const { revoked, token, expiresAt } = await this.authService.revokeOtherSessions(request.auth.user.id);
+    return { data: { revoked, ...this.rotated(request, response, token, expiresAt) } };
   }
 
   @Post("password")
@@ -81,16 +87,28 @@ export class AccountSecurityController {
   @ApiOperation({
     summary: "Change your password",
     description:
-      "Requires the current password. On success every other session is revoked; this session stays " +
-      "valid. Rate-limited per IP like login.",
+      "Requires the current password. On success EVERY session is revoked, including this one, and the caller " +
+      "gets a fresh session (new cookie, or `token` in the body for bearer clients). Rate-limited like login.",
   })
   @ApiBody({ schema: toOpenApiSchema(changePasswordSchema) })
   @ApiOkResponse({ schema: envelopeOf("revokedSessions", { type: "integer", minimum: 0 }) })
   @ApiForbiddenResponse({ description: "INVALID_CURRENT_PASSWORD", schema: rejectedResponse.schema })
   @ApiUnprocessableEntityResponse(rejectedResponse)
   @ApiResponse({ status: 429, ...rejectedResponse })
-  async changePassword(@Req() request: AuthenticatedRequest, @Body() body: unknown) {
+  async changePassword(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: unknown,
+  ) {
     const input = parseBody(changePasswordSchema, body);
-    return { data: await this.authService.changePassword(request.auth.user.id, request.auth.sessionId, input) };
+    const { revokedSessions, token, expiresAt } = await this.authService.changePassword(request.auth.user.id, input);
+    return { data: { revokedSessions, ...this.rotated(request, response, token, expiresAt) } };
+  }
+
+  /** The caller's session was replaced: browsers get a new cookie, bearer clients the new token. */
+  private rotated(request: AuthenticatedRequest, response: unknown, token: string, expiresAt: Date) {
+    if (usesBearer(request.headers)) return { token, expiresAt };
+    setSessionCookie(this.adapterHost.httpAdapter, response, token, expiresAt);
+    return {};
   }
 }

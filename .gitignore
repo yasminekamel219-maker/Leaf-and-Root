@@ -24,3 +24,6 @@ logs/
 /.codebase-memory/
 /.swarm/
 /server/src/generated/prisma/
+
+# Local agent tooling state, at any depth
+.claude-flow/

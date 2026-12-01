@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { ContentWrite } from "../auth/auth-rate-limit.js";
 import {
   ApiBearerAuth,
   ApiBody,
@@ -46,6 +47,7 @@ export class PlantsController {
   constructor(private readonly plantsService: PlantsService) {}
 
   @Post()
+  @ContentWrite()
   @ApiOperation({
     summary: "Add a plant owned by the authenticated user",
     description:

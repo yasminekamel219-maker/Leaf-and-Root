@@ -7,12 +7,13 @@ Base path `/api/v1`. The authoritative, machine-readable contract is the OpenAPI
 
 - Success: `{ "data": { ... } }` (204 has no body).
 - Error: `{ "error": { "code": "STRING", "message": "text", "details": [...]? } }`.
-- Auth: browsers use the `leaf_root_session` HttpOnly cookie; native clients send
+- Auth: browsers use the `leaf_root_session` HttpOnly cookie (named `__Host-leaf_root_session` in production); native clients send
   `Authorization: Bearer <token>` (obtain it by sending `X-Auth-Transport: bearer` to register/login).
 - Timestamps are ISO-8601 UTC. IDs are UUIDs.
 - Rate limits: register and login share three 15-minute windows: 5 per email+IP, `AUTH_RATE_LIMIT_IP`
   (default 20) per IP, `AUTH_RATE_LIMIT_ACCOUNT` (default 30) per email. Every other route is limited to
-  100 requests/minute per IP (health is exempt). Exceeding a limit returns `429 RATE_LIMITED`.
+  100 requests/minute per IP (health is exempt). Creating posts, comments, plants, care tasks and orders also
+  shares `WRITE_RATE_LIMIT_PER_MINUTE` (default 20) per **account**. Exceeding a limit returns `429 RATE_LIMITED`.
   Rationale: [02-security-review.md](02-security-review.md#3-authentication-rate-limits).
 - All paths below are relative to `/api/v1`. The API includes account security, reversible plant deletion,
   manual care tasks and administrative audit logging alongside the existing modules. The API reports
@@ -51,6 +52,10 @@ Body: `{ "email", "password" }`.
 - `200` same shapes as register (cookie or bearer).
 - `401` identical body for unknown email and wrong password · `422` · `429`
 
+### `GET /auth/session` — public, never 401
+`200 { data: { user: User | null, isAdmin: boolean } }`. For web clients restoring state on page load; the
+server still re-checks the role on every admin call.
+
 ### `GET /auth/me` — authenticated
 `200 { data: { user } }` · `401`.
 
@@ -64,8 +69,8 @@ No route returns a token or token hash; another user's session id is indistingui
 |---|---|
 | `GET /auth/sessions` | your **unexpired** sessions, newest first: `{ id, createdAt, expiresAt, current }` |
 | `DELETE /auth/sessions/:id` | revoke one of your sessions · 204 · 404; revoking the current one also clears the cookie |
-| `POST /auth/sessions/revoke-others` | sign out every other device · 200 `{ data: { revoked } }` |
-| `POST /auth/password` | `{ currentPassword, newPassword (10–128, must differ) }` · 200 `{ data: { revokedSessions } }`: the new scrypt hash and the revocation of **all other sessions** happen in one transaction; this session stays valid · 403 `INVALID_CURRENT_PASSWORD` (nothing changes) · 422 · 429 (own per-IP window, same limit as `AUTH_RATE_LIMIT_IP`) |
+| `POST /auth/sessions/revoke-others` | deletes **every** session of the account, including this one, and issues the caller a fresh session (new cookie; bearer callers get `token`, `expiresAt` in the body) · 200 `{ data: { revoked } }` (other devices signed out) |
+| `POST /auth/password` | `{ currentPassword, newPassword (10–128, must differ) }` · 200 `{ data: { revokedSessions } }`: the new scrypt hash, the deletion of **all** sessions and a fresh session for the caller (cookie, or `token`/`expiresAt` for bearer callers) happen in one transaction, so a copied token of this session dies too · 403 `INVALID_CURRENT_PASSWORD` (nothing changes) · 422 · 429 (per-IP window, plus 5 per account per 15 minutes) |
 
 Not implemented (need an email provider and policy, D1/D2): email verification, password reset. No endpoint
 pretends to send email.

@@ -57,6 +57,7 @@ describe("application foundation", () => {
           "/api/v1/auth/logout",
           "/api/v1/auth/me",
           "/api/v1/auth/register",
+          "/api/v1/auth/session",
           "/api/v1/health",
           "/api/v1/plants",
           "/api/v1/plants/{id}",

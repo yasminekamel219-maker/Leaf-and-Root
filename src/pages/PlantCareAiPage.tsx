@@ -47,26 +47,14 @@ export const PlantCareAiPage: React.FC = () => {
     setUploadMessage("");
   };
 
-  const submitPhotoForReview = async () => {
+  // No photo service exists yet (no storage or AI provider is connected), so the photo never leaves
+  // the browser. Wire this to a real, validated API endpoint when one exists.
+  const submitPhotoForReview = () => {
     if (!submissionFile) return;
-    setUploadState("sending");
-    setUploadMessage("");
-    try {
-      const formData = new FormData();
-      formData.append("photo", submissionFile);
-      const response = await fetch("/api/photo-submissions", { method: "POST", body: formData });
-      if (!response.ok) throw new Error("The photo review service is not available yet.");
-      setUploadState("sent");
-      setUploadMessage(
-        "Your photo has been submitted and will appear on the site after admin approval.",
-      );
-      setSubmissionFile(null);
-      if (submissionPreview) URL.revokeObjectURL(submissionPreview);
-      setSubmissionPreview(null);
-    } catch {
-      setUploadState("error");
-      setUploadMessage("Photo submission is not connected yet. Please try again later.");
-    }
+    setUploadState("error");
+    setUploadMessage(
+      "Photo submission is not available yet, so your photo was not uploaded. It stays on this device.",
+    );
   };
 
   const [plants, setPlants] = useState([

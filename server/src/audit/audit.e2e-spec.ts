@@ -96,4 +96,10 @@ describe("admin audit trail", () => {
     await expect(t.prisma.auditLog.delete({ where: { id: row.id } })).rejects.toThrow();
     expect((await t.prisma.auditLog.findUniqueOrThrow({ where: { id: row.id } })).action).toBe(row.action);
   });
+
+  it("rejects TRUNCATE of the audit trail", async () => {
+    const before = await t.prisma.auditLog.count();
+    await expect(t.prisma.$executeRawUnsafe('TRUNCATE "AuditLog"')).rejects.toThrow(/append-only|permission denied/);
+    expect(await t.prisma.auditLog.count()).toBe(before);
+  });
 });

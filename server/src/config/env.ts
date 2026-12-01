@@ -49,6 +49,8 @@ const envSchema = z.object({
   AUTH_RATE_LIMIT_IP: z.coerce.number().int().min(1).max(10_000).default(20),
   /** Register/login attempts per email per 15 minutes across all IPs. Caps distributed guessing. */
   AUTH_RATE_LIMIT_ACCOUNT: z.coerce.number().int().min(1).max(10_000).default(30),
+  /** Content-creating requests (posts, comments, plants, tasks, orders) per session per minute. */
+  WRITE_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(20),
   /** Comma-separated list of allowed browser origins. Empty disables CORS. */
   CORS_ALLOWED_ORIGINS: z
     .string()

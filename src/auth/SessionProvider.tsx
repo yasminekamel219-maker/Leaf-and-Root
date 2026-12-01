@@ -4,13 +4,15 @@ type User = { id: string; name: string; email: string };
 type AuthPayload = { email: string; password: string; name?: string };
 type Session =
   | { status: "checking" | "guest" | "unavailable" }
-  | { status: "authenticated"; user: User };
+  | { status: "authenticated"; user: User; isAdmin: boolean };
 
 type SessionContextValue = {
   session: Session;
   authenticate: (path: "login" | "register", payload: AuthPayload) => Promise<void>;
   signOut: () => Promise<void>;
   retry: () => void;
+  /** Re-reads the session from the server (e.g. after a password change rotated the cookie). */
+  refresh: () => void;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -41,11 +43,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     async function restoreSession() {
       try {
-        const response = await authRequest("me", { signal: controller.signal });
-        const next: Session =
-          response.status === 401
-            ? { status: "guest" }
-            : { status: "authenticated", user: await readUser(response) };
+        // /auth/session answers 200 for anonymous visitors too, so a guest page load logs no error.
+        const response = await authRequest("session", { signal: controller.signal });
+        if (!response.ok) throw new Error("session check failed");
+        const body = (await response.json()) as { data: { user: User | null; isAdmin: boolean } };
+        const { user, isAdmin } = body.data;
+        const next: Session = user
+          ? { status: "authenticated", user: { id: user.id, name: user.name, email: user.email }, isAdmin }
+          : { status: "guest" };
         if (!controller.signal.aborted) setSession(next);
       } catch {
         if (!controller.signal.aborted) setSession({ status: "unavailable" });
@@ -61,7 +66,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    setSession({ status: "authenticated", user: await readUser(response) });
+    await readUser(response);
+    // Re-read through /auth/session so isAdmin is known right after signing in.
+    setAttempt((previous) => previous + 1);
   }
 
   async function signOut() {
@@ -70,13 +77,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession({ status: "guest" });
   }
 
+  function refresh() {
+    setAttempt((previous) => previous + 1);
+  }
+
   function retry() {
     setSession({ status: "checking" });
     setAttempt((previous) => previous + 1);
   }
 
   return (
-    <SessionContext.Provider value={{ session, authenticate, signOut, retry }}>
+    <SessionContext.Provider value={{ session, authenticate, signOut, retry, refresh }}>
       {children}
     </SessionContext.Provider>
   );

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { ContentWrite } from "../auth/auth-rate-limit.js";
 import {
   ApiBody,
   ApiConflictResponse,
@@ -64,6 +65,7 @@ export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @Post()
+  @ContentWrite()
   @ApiOperation({
     summary: "Place an order from your cart (no payment is taken)",
     description:

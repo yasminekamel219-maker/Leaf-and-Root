@@ -140,7 +140,23 @@ Use a throwaway environment or accept that it creates demo users, a plant, a pos
 reload (session persists), log out; and that `https://<service>.onrender.com/api/docs` is **not** served
 (Swagger is off in production).
 
-## 7. Measuring `TRUST_PROXY`
+## 7. Database roles and row-level security
+
+Migrations run as the database **owner**. The API must connect as a separate LOGIN role that is only a member
+of `leaf_root_runtime` (created by migration `20261203030000_runtime_role_and_rls`): DML on application tables,
+read+insert on `AuditLog`, nothing on `_prisma_migrations`, no DDL. Row-level security on the per-user tables
+is enforced for every authenticated request. On Neon, create the role with SQL as the owner (not the
+console's "admin" option, which joins `neon_superuser` and bypasses RLS):
+
+```sql
+CREATE ROLE leaf_root_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '<generated>';
+GRANT leaf_root_runtime TO leaf_root_app;
+```
+
+Put that role's **pooled** URL in the API's `DATABASE_URL`; keep the owner URL only for `prisma migrate deploy`.
+The demo API has used `leaf_root_app` since 2026-12-01.
+
+## 8. Measuring `TRUST_PROXY`
 
 Keep `TRUST_PROXY=0` until the actual trusted proxy chain is confirmed for both the Render URL and the Vercel
 rewrite. With `0`, requests can share the same IP rate-limit bucket. After confirming the proxy chain, verify

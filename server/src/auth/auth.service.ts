@@ -101,6 +101,18 @@ export class AuthService {
     return { user, token, expiresAt };
   }
 
+  /** Like authenticate(), but anonymous is a normal answer: `{ user: null, isAdmin: false }`. */
+  async describeSession(token: string | undefined): Promise<{ user: PublicUser | null; isAdmin: boolean }> {
+    if (!token) return { user: null, isAdmin: false };
+    const session = await this.prisma.session.findFirst({
+      where: { tokenHash: hashSessionToken(token), expiresAt: { gt: new Date() } },
+      select: { user: { select: { ...publicUserSelect, role: true } } },
+    });
+    if (!session) return { user: null, isAdmin: false };
+    const { role, ...user } = session.user;
+    return { user, isAdmin: role === "ADMIN" };
+  }
+
   async getUser(token: string | undefined): Promise<PublicUser> {
     return (await this.authenticate(token)).user;
   }
@@ -134,27 +146,39 @@ export class AuthService {
     if (count === 0) throw new NotFoundException("Session not found");
   }
 
-  async revokeOtherSessions(userId: string, currentSessionId: string) {
-    const { count } = await this.prisma.session.deleteMany({ where: { userId, id: { not: currentSessionId } } });
-    return { revoked: count };
+  /**
+   * Signs out every other device AND rotates the caller's own token: if the current token was the
+   * one copied, the copy dies too. Returns the replacement session for the caller.
+   */
+  async revokeOtherSessions(userId: string) {
+    const token = createSessionToken();
+    const expiresAt = sessionExpiry();
+    const [deleted] = await this.prisma.$transaction([
+      this.prisma.session.deleteMany({ where: { userId } }),
+      this.prisma.session.create({ data: { tokenHash: hashSessionToken(token), userId, expiresAt }, select: { id: true } }),
+    ]);
+    return { revoked: Math.max(0, deleted.count - 1), token, expiresAt };
   }
 
   /**
    * Verifies the current password, stores a new scrypt hash (current parameters) and, in the same
-   * transaction, revokes every other session so a stolen session cannot outlive the change. The
-   * calling session stays valid.
+   * transaction, deletes EVERY session of the user, including the caller's, and issues the caller a
+   * fresh one. A stolen token cannot outlive the change, even a copy of the caller's own.
    */
-  async changePassword(userId: string, currentSessionId: string, input: ChangePasswordInput) {
+  async changePassword(userId: string, input: ChangePasswordInput) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
     if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
       throw new ForbiddenException({ code: "INVALID_CURRENT_PASSWORD", message: "Current password is incorrect" });
     }
     const passwordHash = await hashPassword(input.newPassword);
+    const token = createSessionToken();
+    const expiresAt = sessionExpiry();
     const [, revoked] = await this.prisma.$transaction([
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash }, select: { id: true } }),
-      this.prisma.session.deleteMany({ where: { userId, id: { not: currentSessionId } } }),
+      this.prisma.session.deleteMany({ where: { userId } }),
+      this.prisma.session.create({ data: { tokenHash: hashSessionToken(token), userId, expiresAt }, select: { id: true } }),
     ]);
-    return { revokedSessions: revoked.count };
+    return { revokedSessions: Math.max(0, revoked.count - 1), token, expiresAt };
   }
 
   async logout(token: string | undefined): Promise<void> {

@@ -277,3 +277,30 @@ describe("authentication API (/api/v1/auth)", () => {
     });
   });
 });
+
+describe("GET /auth/session", () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await startTestApp();
+  });
+  afterAll(() => t.close());
+
+  it("answers 200 for anonymous visitors, signed-in users and admins, never exposing role", async () => {
+    const anonymous = await jsonRequest(t.baseUrl, "/api/v1/auth/session");
+    expect(anonymous.status).toBe(200);
+    expect(await anonymous.json()).toEqual({ data: { user: null, isAdmin: false } });
+
+    const bogus = await jsonRequest(t.baseUrl, "/api/v1/auth/session", { headers: { cookie: "leaf_root_session=nope" } });
+    expect(await bogus.json()).toEqual({ data: { user: null, isAdmin: false } });
+
+    const user = await registerUser(t.baseUrl, "Session Reader");
+    const signedIn = (await (await jsonRequest(t.baseUrl, "/api/v1/auth/session", { headers: { cookie: user.cookie } })).json()) as any;
+    expect(signedIn.data.isAdmin).toBe(false);
+    expect(signedIn.data.user).toMatchObject({ id: user.id, name: "Session Reader" });
+    expect(signedIn.data.user).not.toHaveProperty("role");
+
+    await t.prisma.user.update({ where: { id: user.id }, data: { role: "ADMIN" } });
+    const admin = (await (await jsonRequest(t.baseUrl, "/api/v1/auth/session", { headers: { cookie: user.cookie } })).json()) as any;
+    expect(admin.data.isAdmin).toBe(true);
+  });
+});

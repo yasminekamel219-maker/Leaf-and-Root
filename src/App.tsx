@@ -1,6 +1,10 @@
 import React from "react";
 import { HashRouter, Routes, Route } from "react-router";
 import { SessionProvider } from "./auth/SessionProvider";
+import { AccountPage } from "./pages/account/AccountPage";
+import { AdminPage } from "./pages/admin/AdminPage";
+import { BlogPostPage } from "./pages/BlogPostPage";
+import { CartPage } from "./pages/CartPage";
 import { SiteLayout } from "./components/layout/SiteLayout";
 import { HomePage } from "./pages/HomePage";
 import { AboutPage } from "./pages/AboutPage";
@@ -27,7 +31,11 @@ export default function App() {
             <Route path="plant-care-ai/monitoring" element={<MonitoringSubpage />} />
             <Route path="marketplace" element={<MarketplacePage />} />
             <Route path="community" element={<CommunityPage />} />
+            <Route path="cart" element={<CartPage />} />
             <Route path="blogs" element={<BlogsPage />} />
+            <Route path="blogs/:slug" element={<BlogPostPage />} />
+            <Route path="account" element={<AccountPage />} />
+            <Route path="admin" element={<AdminPage />} />
             <Route path="login" element={<LoginPage />} />
             <Route path="signup" element={<SignupPage />} />
             <Route path="help" element={<LegalPage kind="help" />} />

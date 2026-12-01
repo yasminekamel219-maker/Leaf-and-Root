@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { BrandLogo } from "../brand/BrandLogo";
 import { Button } from "../ui/Button";
-import { Menu, X } from "lucide-react";
+import { Menu, ShoppingBag, X } from "lucide-react";
 import { useSession } from "../../auth/SessionProvider";
 
 const navItems = [
@@ -42,12 +42,24 @@ export const SiteHeader: React.FC = () => {
       return (
         <>
           <Link
-            to="/login"
+            to="/account"
             className="truncate rounded-sm text-sm font-semibold text-forest-900 focus-visible:outline-forest-600"
-            title={session.user.name}
+            title={`${session.user.name}: your account`}
           >
             {session.user.name}
           </Link>
+          <Link
+            to="/cart"
+            aria-label="Your cart"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-forest-800 hover:bg-forest-100 focus-visible:outline-forest-600"
+          >
+            <ShoppingBag className="size-4" aria-hidden={true} />
+          </Link>
+          {session.isAdmin && (
+            <Button to="/admin" variant="ghost" size={size}>
+              Admin
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -144,7 +156,7 @@ export const SiteHeader: React.FC = () => {
         </nav>
 
         {/* Desktop Auth Buttons */}
-        <div className="hidden min-w-0 max-w-52 items-center gap-3 xl:flex">
+        <div className="hidden min-w-0 max-w-80 items-center gap-2 xl:flex">
           {accountActions(false)}
         </div>
 

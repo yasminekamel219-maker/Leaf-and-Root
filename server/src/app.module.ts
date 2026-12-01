@@ -1,5 +1,5 @@
 import { Module } from "@nestjs/common";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { minutes, ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { LoggerModule } from "nestjs-pino";
 import { AuditModule } from "./audit/audit.module.js";
@@ -13,6 +13,7 @@ import { authThrottlers } from "./auth/auth-rate-limit.js";
 import { PostgresThrottlerStorage } from "./auth/rate-limit.storage.js";
 import { clientIp } from "./common/client-ip.js";
 import { PrismaService } from "./prisma/prisma.service.js";
+import { RlsInterceptor } from "./prisma/rls.interceptor.js";
 import { getEnv } from "./config/env.js";
 import { HealthController } from "./health.controller.js";
 import { createPinoHttpOptions } from "./logging/logger.config.js";
@@ -32,7 +33,16 @@ import { UsersModule } from "./users/users.module.js";
     ThrottlerModule.forRootAsync({
       inject: [PrismaService],
       useFactory: (prisma: PrismaService) => ({
-        throttlers: [{ ttl: minutes(1), limit: 100 }, ...authThrottlers(getEnv())],
+        throttlers: [
+          { ttl: minutes(1), limit: 100 },
+          ...authThrottlers(getEnv(), async (tokenHash) => {
+            const session = await prisma.session.findFirst({
+              where: { tokenHash, expiresAt: { gt: new Date() } },
+              select: { userId: true },
+            });
+            return session?.userId;
+          }),
+        ],
         storage: new PostgresThrottlerStorage(prisma),
         getTracker: (request: Record<string, any>) => clientIp(request),
       }),
@@ -52,6 +62,9 @@ import { UsersModule } from "./users/users.module.js";
     IntegrationsModule,
   ],
   controllers: [HealthController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_INTERCEPTOR, useClass: RlsInterceptor },
+  ],
 })
 export class AppModule {}

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
+import { ContentWrite } from "../auth/auth-rate-limit.js";
 import {
   ApiBody,
   ApiConflictResponse,
@@ -66,6 +67,7 @@ export class CareTasksController {
   }
 
   @Post("plants/:plantId/care-tasks")
+  @ContentWrite()
   @ApiOperation({ summary: "Add a manual care task to one of your plants" })
   @ApiBody({ schema: toOpenApiSchema(createCareTaskSchema) })
   @ApiCreatedResponse({ schema: envelopeOf("task", taskSchema) })

@@ -15,10 +15,6 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     return (
       <img
         src="/assets/leaf-root-mark.png"
-        onError={(e) => {
-          e.currentTarget.src =
-            "https://hut-thud-51852135.figma.site/assets/leaf-root-mark-COXye3Kt.png";
-        }}
         alt="Leaf & Root"
         className={`h-10 w-auto object-contain ${className}`}
       />
@@ -29,10 +25,6 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     return (
       <img
         src="/assets/leaf-root-lockup.png"
-        onError={(e) => {
-          e.currentTarget.src =
-            "https://hut-thud-51852135.figma.site/assets/leaf-root-lockup-CkEf6ibr.png";
-        }}
         alt="Leaf & Root — Smart Plant Care"
         className={`h-24 w-auto object-contain ${className}`}
       />
@@ -43,10 +35,6 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     <span className={`inline-flex items-center gap-2.5 ${className}`}>
       <img
         src="/assets/leaf-root-mark.png"
-        onError={(e) => {
-          e.currentTarget.src =
-            "https://hut-thud-51852135.figma.site/assets/leaf-root-mark-COXye3Kt.png";
-        }}
         alt=""
         className="h-10 w-8 object-contain"
       />

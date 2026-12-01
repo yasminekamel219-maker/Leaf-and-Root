@@ -26,6 +26,17 @@ export function resolveTestDatabaseUrl(env: NodeJS.ProcessEnv = process.env): st
   return url.toString();
 }
 
+/** Local-only login role the API uses in integration tests: a member of leaf_root_runtime, not a superuser. */
+export const TEST_RUNTIME_ROLE = { user: "leaf_root_app_test", password: "leaf_root_app_test" } as const;
+
+/** Same test database, connected as the least-privilege runtime role so RLS and grants really apply. */
+export function resolveTestRuntimeDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const url = new URL(resolveTestDatabaseUrl(env));
+  url.username = TEST_RUNTIME_ROLE.user;
+  url.password = TEST_RUNTIME_ROLE.password;
+  return url.toString();
+}
+
 export function databaseName(url: string): string {
   return new URL(url).pathname.slice(1);
 }

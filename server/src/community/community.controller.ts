@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
+import { ContentWrite } from "../auth/auth-rate-limit.js";
 import {
   ApiBody,
   ApiCreatedResponse,
@@ -65,6 +66,7 @@ export class CommunityController {
   }
 
   @Post()
+  @ContentWrite()
   @ApiOperation({ summary: "Create a post as the authenticated user" })
   @ApiBody({ schema: toOpenApiSchema(postBodySchema) })
   @ApiCreatedResponse({ schema: envelopeOf("post", postSchema) })
@@ -103,6 +105,7 @@ export class CommunityController {
   }
 
   @Post(":id/comments")
+  @ContentWrite()
   @ApiOperation({ summary: "Comment on a post" })
   @ApiBody({ schema: toOpenApiSchema(commentBodySchema) })
   @ApiCreatedResponse({ schema: envelopeOf("comment", commentSchema) })
