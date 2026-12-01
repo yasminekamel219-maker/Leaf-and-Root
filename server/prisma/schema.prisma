@@ -1,0 +1,247 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Internal authorization role. Never accepted from clients; granting ADMIN is a
+/// database/operator action until an RBAC requirement is approved.
+enum UserRole {
+  USER
+  ADMIN
+}
+
+model User {
+  id            String         @id @default(uuid()) @db.Uuid
+  email         String         @unique @db.VarChar(254)
+  passwordHash  String
+  name          String         @db.VarChar(80)
+  role          UserRole       @default(USER)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  sessions      Session[]
+  plants        Plant[]
+  blogPosts     BlogPost[]
+  posts         Post[]
+  comments      Comment[]
+  postLikes     PostLike[]
+  cartItems     CartItem[]
+  orders        Order[]
+  notifications Notification[]
+}
+
+/// A plant owned by exactly one user. Field set is a provisional engineering assumption, not a
+/// product-owner-approved requirement (see server/docs/04-plant-management-decision-review.md).
+/// No `deletedAt`: deletion semantics (hard vs soft) are not approved yet (PM-6).
+model Plant {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  name      String   @db.VarChar(80)
+  species   String?  @db.VarChar(120)
+  location  String?  @db.VarChar(80)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  /// Restrict, not Cascade: removing a user must not silently destroy their plants until an
+  /// account-deletion and retention policy is approved (D7).
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  tokenHash String   @unique @db.Char(64)
+  userId    String   @db.Uuid
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Marketplace category. Deleting one is only allowed while no product references it (RESTRICT).
+model Category {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String    @unique @db.VarChar(80)
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  products    Product[]
+}
+
+/// Marketplace product. Price is an integer amount in minor units (cents) of the single provisional
+/// store currency; there is no inventory, image or variant model yet (pending product decisions).
+/// `isActive = false` hides a product from the public catalogue and from new carts/orders.
+model Product {
+  id          String      @id @default(uuid()) @db.Uuid
+  name        String      @db.VarChar(120)
+  description String?
+  priceCents  Int
+  isActive    Boolean     @default(true)
+  categoryId  String?     @db.Uuid
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  category    Category?   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+
+  @@index([isActive, createdAt])
+  @@index([categoryId])
+}
+
+enum BlogStatus {
+  DRAFT
+  PUBLISHED
+}
+
+/// Admin-authored article. Only PUBLISHED posts are visible publicly.
+model BlogPost {
+  id          String     @id @default(uuid()) @db.Uuid
+  slug        String     @unique @db.VarChar(160)
+  title       String     @db.VarChar(160)
+  content     String
+  status      BlogStatus @default(DRAFT)
+  publishedAt DateTime?
+  authorId    String     @db.Uuid
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  author      User       @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([status, publishedAt])
+}
+
+/// Community post. Readable by any authenticated user; only the author may edit it. No deletion
+/// endpoint yet (retention/moderation policy pending), so every relation is RESTRICT.
+model Post {
+  id            String         @id @default(uuid()) @db.Uuid
+  authorId      String         @db.Uuid
+  content       String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  author        User           @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  comments      Comment[]
+  likes         PostLike[]
+  notifications Notification[]
+
+  @@index([createdAt])
+  @@index([authorId])
+}
+
+model Comment {
+  id        String   @id @default(uuid()) @db.Uuid
+  postId    String   @db.Uuid
+  authorId  String   @db.Uuid
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Restrict)
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([postId, createdAt])
+  @@index([authorId])
+}
+
+/// Provisional "like" interaction (the interaction type is not approved). The composite key makes a
+/// duplicate like impossible at the database level.
+model PostLike {
+  postId    String   @db.Uuid
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Restrict)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([postId, userId])
+  @@index([userId])
+}
+
+/// One line of a user's persistent cart; the cart is simply the user's lines. Prices are never stored
+/// here: they are read from Product at display and checkout time. CASCADE from Product is deliberate:
+/// a product can only be hard-deleted when no order references it, and a cart line is not history.
+model CartItem {
+  userId    String   @db.Uuid
+  productId String   @db.Uuid
+  quantity  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+  @@index([productId])
+}
+
+/// Provisional lifecycle (not approved, see OR-1). No status means "paid": payment is out of scope.
+enum OrderStatus {
+  PLACED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+/// An order is historical data: it is never deleted and its lines keep name/price snapshots.
+model Order {
+  id            String         @id @default(uuid()) @db.Uuid
+  userId        String         @db.Uuid
+  status        OrderStatus    @default(PLACED)
+  currency      String         @db.Char(3)
+  totalCents    Int
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items         OrderItem[]
+  notifications Notification[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model OrderItem {
+  id             String  @id @default(uuid()) @db.Uuid
+  orderId        String  @db.Uuid
+  productId      String  @db.Uuid
+  /// Snapshot at order time: later product edits never change past orders.
+  productName    String  @db.VarChar(120)
+  unitPriceCents Int
+  quantity       Int
+  lineTotalCents Int
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product        Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
+/// Only events the system really produces. No reminders or schedules (not approved, PM-7).
+enum NotificationType {
+  ORDER_PLACED
+  ORDER_STATUS_CHANGED
+  POST_COMMENTED
+}
+
+/// In-app notification owned by one user. Created in the same transaction as the event it reports;
+/// `dedupeKey` makes a retried event unable to produce a duplicate. Delivery channels beyond in-app
+/// (email, push) are not implemented.
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  title     String           @db.VarChar(160)
+  body      String           @db.VarChar(500)
+  orderId   String?          @db.Uuid
+  postId    String?          @db.Uuid
+  dedupeKey String           @unique @db.VarChar(200)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order     Order?           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  post      Post?            @relation(fields: [postId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
