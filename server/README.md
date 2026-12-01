@@ -61,8 +61,11 @@ git-ignored; the example holds the local-development database credentials from `
 | Variable | Default | Purpose |
 |---|---|---|
 | `DATABASE_URL` | required | PostgreSQL connection string (`postgres://` or `postgresql://`) |
-| `API_PORT` | `3001` | Listen port |
-| `NODE_ENV` | `development` | `development`, `test` or `production`. `production` marks the session cookie `Secure` and turns Swagger off by default |
+| `API_PORT` | `3001` | Listen port (local) |
+| `PORT` | unset | Set by hosting platforms (Render); wins over `API_PORT` |
+| `TRUST_PROXY` | `0` | Trusted reverse-proxy hops for the client IP (0–5). `0` ignores `X-Forwarded-For`; set only the measured value |
+| `DATABASE_POOL_MAX` | `10` | Max PostgreSQL connections per process (1–50; use `5` on free tiers) |
+| `NODE_ENV` | `development` | `development`, `test` or `production`. `production` marks the session cookie `Secure`, turns Swagger off by default, and requires `sslmode=require` (or `verify-full`) for a non-local `DATABASE_URL` |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` |
 | `SESSION_TTL_DAYS` | `30` | Session lifetime in days (1–365), absolute |
 | `AUTH_RATE_LIMIT_IP` | `20` | Register/login attempts per client IP per 15 min (1–10000) |
@@ -111,7 +114,12 @@ pnpm --dir server test:e2e    # integration tests against PostgreSQL (step 2 fir
 pnpm check                    # from the repo root: generate, unit, typecheck (web + API), build (web + API)
 ```
 
-Expected results on 2026-12-01 (local, after Waves A–E): unit **87 passed** (10 files), integration
+Expected results on 2026-12-02 (local, after the completion batch, Waves 1–7): unit **91 passed** (10 files),
+integration **306 passed** (17 files), `pnpm check` exit code 0; the integration suite also passed (306/306) on
+a brand-new database with all 10 migrations, `prisma migrate diff` from it to the schema was empty, the
+production Docker image passed `scripts/smoke.mjs` (37/37), and no relative Markdown link is broken.
+
+Previous snapshot — 2026-12-01 (local, after Waves A–E): unit **87 passed** (10 files), integration
 **249 passed** (11 files), `pnpm check` exit code 0; the integration suite also passed (249/249) against a
 brand-new database with all 7 migrations applied, and `prisma migrate diff` from that database to the
 schema was empty. GitHub Actions run [46569118248](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/runs/46569118248) on `2a8056b` passed with the same counts (87 / 249). Historical: `fc09ce8` (CI run 45323131949) and
@@ -122,7 +130,11 @@ database that is not local or whose name does not end in `_test`
 ([`src/test/test-database.ts`](src/test/test-database.ts)). Your development data is never touched. The
 suite raises `AUTH_RATE_LIMIT_IP/ACCOUNT` to 1000 so it can create many accounts from one address;
 [`src/auth/auth-hardening.e2e-spec.ts`](src/auth/auth-hardening.e2e-spec.ts) tests the real windows with small values.
-CI runs the same commands ([CI details](docs/architecture.md#ci-github-actions)).
+CI runs the same commands ([CI details](docs/architecture.md#ci-github-actions)). Run
+[46584933164](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/runs/46584933164) on `c3fb7ab`
+passed 91 unit and 306 PostgreSQL integration tests, both typechecks and both builds. A separate local run
+rebuilt the production image, verified 10 applied migrations on fresh PostgreSQL 17, and passed 37/37 smoke
+checks, including commerce and audit logging with a synthetic admin.
 
 ## Layout
 
@@ -132,9 +144,12 @@ src/
   logging/     pino options + redaction
   common/      error filter, Zod body parsing, OpenAPI helpers
   prisma/      PrismaService (global)
-  auth/        register / login / logout / me, scrypt, session tokens, SessionAuthGuard, rate limits
+  auth/        register, login, logout, session listing and revocation, password change, rate limits
   users/       GET/PATCH /users/me, GET /admin/users (read-only)
-  plants/      POST/GET /plants, GET/PATCH /plants/:id (provisional; no DELETE)
+  plants/      create, list, update, reversible soft delete and restore (provisional)
+  care/        manual plant-care tasks and completion history
+  audit/       append-only administrative audit trail
+  integrations/ availability status and explicit unavailable-service responses
   catalog/     categories + products (public browse, admin CRUD)
   blogs/       public published articles, admin authoring
   community/   posts, comments, provisional likes
@@ -152,6 +167,8 @@ docs/          architecture, API contracts, decisions, traceability, handoffs
 | Topic | Document |
 |---|---|
 | Architecture, auth/session flow, ownership, security controls, data model, CI, deployment prerequisites, AI/IoT boundaries | [docs/architecture.md](docs/architecture.md) |
+| Zero-cost deployment (Vercel + Render + Neon), Docker image, smoke test | [../DEPLOYMENT.md](../DEPLOYMENT.md) |
+| AI and IoT contracts needed from those teams | [docs/ai-iot-integration-contracts.md](docs/ai-iot-integration-contracts.md) |
 | Endpoints and error contract | [docs/api-contracts.md](docs/api-contracts.md) |
 | Security review and known risks | [docs/02-security-review.md](docs/02-security-review.md) |
 | Assumptions and pending decisions (D1–D16, PM-*) | [docs/assumptions-and-pending-decisions.md](docs/assumptions-and-pending-decisions.md) |

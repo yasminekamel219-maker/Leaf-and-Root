@@ -14,10 +14,11 @@ Base path `/api/v1`. The authoritative, machine-readable contract is the OpenAPI
   (default 20) per IP, `AUTH_RATE_LIMIT_ACCOUNT` (default 30) per email. Every other route is limited to
   100 requests/minute per IP (health is exempt). Exceeding a limit returns `429 RATE_LIMITED`.
   Rationale: [02-security-review.md](02-security-review.md#3-authentication-rate-limits).
-- All paths below are relative to `/api/v1`. Implemented: health, auth, profile and plants (below), plus
-  admin users, catalogue, blogs, community, cart, orders and notifications (sections further down). The
-  exact path inventory is asserted against `/api/docs-json` by `app.e2e-spec.ts` (2026-12-01). There is
-  **no `DELETE /plants/:id`** and no care-task, photo, chatbot, AI or IoT endpoint.
+- All paths below are relative to `/api/v1`. The API includes account security, reversible plant deletion,
+  manual care tasks and administrative audit logging alongside the existing modules. The API reports
+  AI and IoT availability through `/integrations/status`, with explicit unavailable responses for AI analysis
+  and chatbot requests. The production frontend must forward `/api/*` to the API without adding a second `/api`
+  prefix. Swagger defaults to disabled in production. See [deployment](../../DEPLOYMENT.md).
 
 `User` (public): `{ id, email, name, createdAt, updatedAt }`. `role` and `passwordHash` never appear.
 
@@ -55,6 +56,19 @@ Body: `{ "email", "password" }`.
 
 ### `POST /auth/logout` — idempotent
 Deletes the presented session and clears the cookie. `204` always (also without credentials).
+
+### Sessions and password (authenticated)
+No route returns a token or token hash; another user's session id is indistinguishable from a missing one.
+
+| Method & path | Notes |
+|---|---|
+| `GET /auth/sessions` | your **unexpired** sessions, newest first: `{ id, createdAt, expiresAt, current }` |
+| `DELETE /auth/sessions/:id` | revoke one of your sessions · 204 · 404; revoking the current one also clears the cookie |
+| `POST /auth/sessions/revoke-others` | sign out every other device · 200 `{ data: { revoked } }` |
+| `POST /auth/password` | `{ currentPassword, newPassword (10–128, must differ) }` · 200 `{ data: { revokedSessions } }`: the new scrypt hash and the revocation of **all other sessions** happen in one transaction; this session stays valid · 403 `INVALID_CURRENT_PASSWORD` (nothing changes) · 422 · 429 (own per-IP window, same limit as `AUTH_RATE_LIMIT_IP`) |
+
+Not implemented (need an email provider and policy, D1/D2): email verification, password reset. No endpoint
+pretends to send email.
 
 ### `GET /users/me` — authenticated
 `200 { data: { user } }` · `401`.
@@ -97,7 +111,37 @@ Partial update; at least one of `name`, `species`, `location`, `notes` (an empty
 clears `species`, `location` or `notes`; `name` cannot be null or blank. Unspecified fields are untouched
 and `updatedAt` advances. `200 { data: { plant } }` · `401` · `404` · `422`.
 
-Not available: `DELETE /plants/:id` (hard vs soft deletion, PM-6, is not approved).
+### `DELETE /plants/:id` — provisional soft delete (PM-6)
+Sets `deletedAt`; the plant and its care tasks disappear from every route (including `PATCH`, care tasks and
+`GET /care-tasks`) but nothing is destroyed. `204` · a second delete, someone else's plant, a missing or a
+malformed id → identical `404`. No automatic purge or hard delete exists.
+
+### `GET /plants?deleted=true`
+Lists the caller's soft-deleted plants (each with `deletedAt`), most recently deleted first, so they can be
+restored. `deleted` accepts only `true`.
+
+### `POST /plants/:id/restore`
+Clears `deletedAt` (care tasks reappear unchanged). Idempotent: restoring an active plant returns it.
+`200 { data: { plant } }` · `404` for others' plants, missing or malformed ids.
+
+## Plant care tasks (provisional, manual only)
+
+Authenticated and owner-only: every query filters through `plant.userId` (and, since plant soft deletion,
+`plant.deletedAt IS NULL`). Another user's plant or task, a missing one and a malformed id all return the same
+`404`; admins have no bypass. **No recurrence, reminders, computed watering intervals or AI advice** (CARE-1, N-2).
+
+`CareTask`: `{ id, plantId, type: WATERING|FERTILIZING|PRUNING|REPOTTING|PEST_CHECK|OTHER, title (1–120), notes | null (≤1000), dueAt | null, completedAt | null, completionNote | null (≤1000), createdAt, updatedAt }`;
+list items add `plant: { id, name }`. `dueAt` must be an ISO-8601 instant **with an offset** (`Z` or `+02:00`) and
+is stored as that UTC instant; the server never applies a timezone of its own. Bodies are strict.
+
+| Method & path | Notes |
+|---|---|
+| `GET /care-tasks` | across all your plants; `status=pending\|completed\|all` (default all), paginated |
+| `POST /plants/:plantId/care-tasks` | `{ title, type? (OTHER), notes?, dueAt? }` · 201 · 404 · 422 |
+| `GET /plants/:plantId/care-tasks` | same `status` filter; pending = soonest due first (undated last); completed = care history, most recent first |
+| `GET /plants/:plantId/care-tasks/:taskId` | 200 · 404 |
+| `PATCH /plants/:plantId/care-tasks/:taskId` | pending tasks only (`null` clears `notes`/`dueAt`) · 409 `TASK_COMPLETED` |
+| `POST /plants/:plantId/care-tasks/:taskId/complete` | `{ note? }` · 200 · second attempt 409 `ALREADY_COMPLETED` (first time and note kept; concurrent attempts complete exactly once) |
 
 ## Administrator access (Wave A)
 
@@ -110,6 +154,15 @@ promotes an admin** (C-5/D5). Local admin preparation: [server/README.md](../REA
 ### `GET /admin/users` — admin
 Read-only list (`limit`/`offset`, newest first): `{ id, email, name, role, createdAt, updatedAt }`.
 Never includes password hashes or sessions. No role change, suspension or deletion endpoints (C-5, D7).
+
+### `GET /admin/audit-logs` — admin, read-only
+Newest first, paginated; filters `entityType`, `entityId`, `actorId`, `action`. Item:
+`{ id, action, entityType, entityId | null, metadata | null, createdAt, actor: { id, name } }`.
+Recorded in the **same transaction** as the change (a failed or forbidden change leaves no record):
+`category.create|update|delete`, `product.create|update|delete` (metadata: changed fields / deleted name),
+`blog.create` (slug, status), `blog.update` (changed field **names** and status from/to — never the body),
+`order.status_change` (from, to). Append-only: no API edits or deletes records, and a database trigger rejects
+`UPDATE`/`DELETE` on the table. Role changes are not audited because no role-change API exists (C-5).
 
 ## Catalogue: categories and products (Wave A, provisional)
 
@@ -241,6 +294,19 @@ No watering/care reminders (no approved schedule, PM-7), no email/SMS/push (N-1)
 | `GET /notifications` | newest first, paginated; `unread=true` filter; `meta.unreadCount` always counts all unread |
 | `PATCH /notifications/:id/read` | idempotent (keeps the first `readAt`) · 200 · 404 |
 | `POST /notifications/read-all` | 200 `{ data: { updated } }`; only the caller's |
+
+## AI, chatbot and IoT (not available)
+
+No provider or device is connected; see [ai-iot-integration-contracts.md](ai-iot-integration-contracts.md).
+
+| Method & path | Access | Response |
+|---|---|---|
+| `GET /integrations/status` | public | `{ data: { integrations: { plantAnalysis, chatbot, iotSensors } } }`, each `{ available: false, reason }` |
+| `POST /plant-analyses` | user | always `503 PLANT_ANALYSIS_NOT_CONFIGURED`; nothing stored, no prediction |
+| `POST /chatbot/messages` | user | validates `{ message (1–2000), plantId? }` (422 otherwise), then `503 CHATBOT_NOT_CONFIGURED`; nothing stored, no reply |
+
+There is no IoT route. The frontend's `POST /api/photo-submissions` (a moderated photo-gallery upload, not AI
+analysis) still does not exist: it needs a free durable image store and a moderation policy (D12).
 
 ## Compatibility notes for clients
 

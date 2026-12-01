@@ -1,0 +1,19 @@
+# Keep the build context small and free of secrets and local state.
+**/node_modules
+**/dist
+server/src/generated
+.git
+.github
+.claude
+.figma
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+*.log
+coverage
+plans
+public
+src
+index.html

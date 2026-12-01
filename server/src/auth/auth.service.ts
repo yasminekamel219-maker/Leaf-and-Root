@@ -1,8 +1,9 @@
-import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { requireUuid } from "../common/query.js";
 import { getEnv } from "../config/env.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import type { LoginInput, RegisterInput } from "./auth.schemas.js";
+import type { ChangePasswordInput, LoginInput, RegisterInput } from "./auth.schemas.js";
 import { hashPassword, needsRehash, verifyPassword } from "./password.js";
 import { createSessionToken, hashSessionToken } from "./session-token.js";
 
@@ -101,13 +102,59 @@ export class AuthService {
   }
 
   async getUser(token: string | undefined): Promise<PublicUser> {
+    return (await this.authenticate(token)).user;
+  }
+
+  /** Resolves a token to its unexpired session. The token hash never leaves this service. */
+  async authenticate(token: string | undefined): Promise<{ user: PublicUser; sessionId: string }> {
     if (!token) throw new UnauthorizedException();
     const session = await this.prisma.session.findFirst({
       where: { tokenHash: hashSessionToken(token), expiresAt: { gt: new Date() } },
-      select: { user: { select: publicUserSelect } },
+      select: { id: true, user: { select: publicUserSelect } },
     });
     if (!session) throw new UnauthorizedException();
-    return session.user;
+    return { user: session.user, sessionId: session.id };
+  }
+
+  /** The caller's unexpired sessions. Only id and timestamps: never the token or its hash. */
+  async listSessions(userId: string, currentSessionId: string) {
+    const sessions = await this.prisma.session.findMany({
+      where: { userId, expiresAt: { gt: new Date() } },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      select: { id: true, createdAt: true, expiresAt: true },
+    });
+    return sessions.map((session) => ({ ...session, current: session.id === currentSessionId }));
+  }
+
+  /** Revokes one of the caller's own sessions; anyone else's id is indistinguishable from a missing one. */
+  async revokeSession(userId: string, sessionId: string): Promise<void> {
+    const { count } = await this.prisma.session.deleteMany({
+      where: { id: requireUuid(sessionId, "Session not found"), userId },
+    });
+    if (count === 0) throw new NotFoundException("Session not found");
+  }
+
+  async revokeOtherSessions(userId: string, currentSessionId: string) {
+    const { count } = await this.prisma.session.deleteMany({ where: { userId, id: { not: currentSessionId } } });
+    return { revoked: count };
+  }
+
+  /**
+   * Verifies the current password, stores a new scrypt hash (current parameters) and, in the same
+   * transaction, revokes every other session so a stolen session cannot outlive the change. The
+   * calling session stays valid.
+   */
+  async changePassword(userId: string, currentSessionId: string, input: ChangePasswordInput) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+    if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
+      throw new ForbiddenException({ code: "INVALID_CURRENT_PASSWORD", message: "Current password is incorrect" });
+    }
+    const passwordHash = await hashPassword(input.newPassword);
+    const [, revoked] = await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash }, select: { id: true } }),
+      this.prisma.session.deleteMany({ where: { userId, id: { not: currentSessionId } } }),
+    ]);
+    return { revokedSessions: revoked.count };
   }
 
   async logout(token: string | undefined): Promise<void> {

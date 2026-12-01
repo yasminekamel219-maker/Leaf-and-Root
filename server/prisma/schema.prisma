@@ -31,11 +31,12 @@ model User {
   cartItems     CartItem[]
   orders        Order[]
   notifications Notification[]
+  auditLogs     AuditLog[]
 }
 
 /// A plant owned by exactly one user. Field set is a provisional engineering assumption, not a
 /// product-owner-approved requirement (see server/docs/04-plant-management-decision-review.md).
-/// No `deletedAt`: deletion semantics (hard vs soft) are not approved yet (PM-6).
+/// Deletion is a PROVISIONAL reversible soft delete (`deletedAt`), pending product approval of PM-6.
 model Plant {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String   @db.Uuid
@@ -45,11 +46,46 @@ model Plant {
   notes     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  /// Set by DELETE /plants/:id, cleared by restore. Soft-deleted plants (and their care tasks) are
+  /// hidden but kept; no automatic purge exists.
+  deletedAt DateTime?
   /// Restrict, not Cascade: removing a user must not silently destroy their plants until an
   /// account-deletion and retention policy is approved (D7).
   user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  careTasks CareTask[]
 
   @@index([userId, createdAt])
+  @@index([userId, deletedAt])
+}
+
+/// Provisional task categories (engineering assumption, CARE-1). OTHER covers anything else.
+enum CareTaskType {
+  WATERING
+  FERTILIZING
+  PRUNING
+  REPOTTING
+  PEST_CHECK
+  OTHER
+}
+
+/// A manual, user-entered care task for one plant. Ownership comes only through `Plant.userId`.
+/// No recurrence and no computed schedules: `dueAt` is exactly what the user typed (UTC instant).
+/// A completed task is the care-history record and is never edited afterwards.
+model CareTask {
+  id             String       @id @default(uuid()) @db.Uuid
+  plantId        String       @db.Uuid
+  type           CareTaskType @default(OTHER)
+  title          String       @db.VarChar(120)
+  notes          String?
+  dueAt          DateTime?
+  completedAt    DateTime?
+  completionNote String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  plant          Plant        @relation(fields: [plantId], references: [id], onDelete: Restrict)
+
+  @@index([plantId, completedAt])
+  @@index([plantId, dueAt])
 }
 
 model Session {
@@ -244,4 +280,21 @@ model Notification {
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+}
+
+/// Append-only record of sensitive administrative changes. Written in the same transaction as the
+/// change; a database trigger rejects UPDATE and DELETE. Metadata never holds credentials or tokens.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String   @db.Uuid
+  action     String   @db.VarChar(64)
+  entityType String   @db.VarChar(40)
+  entityId   String?  @db.Uuid
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  actor      User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
 }

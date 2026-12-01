@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import {
   ApiBearerAuth,
   ApiBody,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -67,6 +68,12 @@ export class PlantsController {
   })
   @ApiQuery({ name: "limit", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 50 } })
   @ApiQuery({ name: "offset", required: false, schema: { type: "integer", minimum: 0, default: 0 } })
+  @ApiQuery({
+    name: "deleted",
+    required: false,
+    description: "`true` lists your soft-deleted plants (each with `deletedAt`) instead of active ones",
+    schema: { type: "string", enum: ["true"] },
+  })
   @ApiOkResponse({ schema: plantListEnvelopeOpenApiSchema })
   @ApiUnauthorizedResponse(rejectedSchema)
   @ApiUnprocessableEntityResponse(rejectedSchema)
@@ -107,5 +114,32 @@ export class PlantsController {
   async update(@CurrentUser() user: PublicUser, @Param("id") id: string, @Body() body: unknown) {
     const plant = await this.plantsService.update(user.id, id, parseBody(updatePlantSchema, body));
     return { data: { plant } };
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  @ApiOperation({
+    summary: "Delete one of your plants (provisional, reversible soft delete)",
+    description:
+      "Hides the plant and its care tasks from every route; nothing is destroyed. Restore with " +
+      "`POST /plants/:id/restore`. A second delete answers 404. Semantics are provisional (PM-6).",
+  })
+  @ApiParam(idParam)
+  @ApiNoContentResponse({ description: "Deleted (hidden)" })
+  @ApiUnauthorizedResponse(rejectedSchema)
+  @ApiNotFoundResponse({ description: "Not found, not yours, already deleted, or invalid id", schema: errorOpenApiSchema })
+  async remove(@CurrentUser() user: PublicUser, @Param("id") id: string) {
+    await this.plantsService.remove(user.id, id);
+  }
+
+  @Post(":id/restore")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Restore one of your soft-deleted plants (idempotent)" })
+  @ApiParam(idParam)
+  @ApiOkResponse({ schema: plantEnvelopeOpenApiSchema })
+  @ApiUnauthorizedResponse(rejectedSchema)
+  @ApiNotFoundResponse({ description: "Not found, not yours, or invalid id", schema: errorOpenApiSchema })
+  async restore(@CurrentUser() user: PublicUser, @Param("id") id: string) {
+    return { data: { plant: await this.plantsService.restore(user.id, id) } };
   }
 }

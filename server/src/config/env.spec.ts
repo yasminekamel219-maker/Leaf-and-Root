@@ -45,3 +45,34 @@ describe("loadEnv", () => {
     }
   });
 });
+
+describe("loadEnv: hosting configuration", () => {
+  const remote = "postgresql://user:pw@ep-example-pooler.region.aws.neon.tech/db";
+
+  it("prefers PORT from the host platform and defaults TRUST_PROXY to 0", () => {
+    expect(loadEnv({ ...base, PORT: "10000" })).toMatchObject({ PORT: 10000, API_PORT: 3001, TRUST_PROXY: 0 });
+    expect(loadEnv(base).PORT).toBeUndefined();
+    expect(() => loadEnv({ ...base, TRUST_PROXY: "-1" })).toThrow(/TRUST_PROXY/);
+    expect(() => loadEnv({ ...base, TRUST_PROXY: "true" })).toThrow(/TRUST_PROXY/);
+  });
+
+  it("requires TLS for a remote production database, but not locally or outside production", () => {
+    expect(() => loadEnv({ DATABASE_URL: remote, NODE_ENV: "production" })).toThrow(/sslmode=require/);
+    expect(() => loadEnv({ DATABASE_URL: `${remote}?sslmode=disable`, NODE_ENV: "production" })).toThrow(/DATABASE_URL/);
+    expect(loadEnv({ DATABASE_URL: `${remote}?sslmode=require`, NODE_ENV: "production" }).NODE_ENV).toBe("production");
+    expect(loadEnv({ ...base, NODE_ENV: "production" }).NODE_ENV).toBe("production");
+    expect(loadEnv({ DATABASE_URL: remote }).NODE_ENV).toBe("development");
+  });
+
+  it("bounds the database pool size", () => {
+    expect(loadEnv(base).DATABASE_POOL_MAX).toBe(10);
+    expect(loadEnv({ ...base, DATABASE_POOL_MAX: "5" }).DATABASE_POOL_MAX).toBe(5);
+    expect(() => loadEnv({ ...base, DATABASE_POOL_MAX: "0" })).toThrow(/DATABASE_POOL_MAX/);
+  });
+
+  it("never echoes the database password in validation errors", () => {
+    expect(() => loadEnv({ DATABASE_URL: "postgresql://u:supersecret@db.example.com/x", NODE_ENV: "production" })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining("supersecret") }),
+    );
+  });
+});

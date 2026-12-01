@@ -107,7 +107,7 @@ export class BlogsAdminController {
   @ApiNotFoundResponse(notFound)
   @ApiConflictResponse({ description: "SLUG_TAKEN", schema: rejectedResponse.schema })
   @ApiUnprocessableEntityResponse(rejectedResponse)
-  async update(@Param("id") id: string, @Body() body: unknown) {
-    return { data: { post: await this.blogs.update(id, parseBody(updateBlogSchema, body)) } };
+  async update(@CurrentUser() admin: PublicUser, @Param("id") id: string, @Body() body: unknown) {
+    return { data: { post: await this.blogs.update(admin.id, id, parseBody(updateBlogSchema, body)) } };
   }
 }

@@ -6,7 +6,19 @@ details: [architecture](architecture.md), [API contracts](api-contracts.md),
 [security review](02-security-review.md), [decisions](assumptions-and-pending-decisions.md),
 [traceability](requirements-traceability.md), [Plant Management review](04-plant-management-decision-review.md).
 
-## Current state (2026-12-01) — backend expansion, Waves A–E
+## Current state (2026-12-01, Cairo) — backend closure, Waves 1–7
+
+| Item | State |
+|---|---|
+| Delivery | Fork `development` carries Waves 1–7. [Upstream PR #2](https://github.com/yasminekamel219-maker/Leaf-and-Root/pull/2) is open for maintainer review. PR #1 delivered Waves A–E (`6edc3ca`). |
+| Implemented | Manual care tasks + history; reversible plant soft delete/restore; session list/revoke, revoke-others, password change; append-only admin audit trail; `/integrations/status` and honest `503` AI/chatbot routes; Docker image, `render.yaml`, `vercel.json.example`, `DEPLOYMENT.md`, smoke script |
+| Provisional | P33–P38 plus earlier P21–P32, C-*, CM-*, OR-*, N-* |
+| Blocked | AI analysis and chatbot answers (AI-1), IoT (IOT-1), reminders/recurrence (CARE-1, N-2), email verification/reset (D1, D2), admin promotion API (C-5), payment/shipping/stock (OR-2…OR-4), purge/retention (PM-6, D7) |
+| Evidence (local) | `pnpm check` exit 0; unit 91/91; e2e 306/306 on the test DB and on a fresh DB (10 migrations); drift check empty; Docker image smoke 37/37 with `NODE_ENV=production`; 0 broken doc links. CI run [46580586301](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/runs/46580586301) on `0b2fea1` passed (91/306). Upstream PR 1 was merged into upstream `main` by its owner on 2026-12-01 (Waves A–E only) |
+| Closure checks | [Fork CI at `c3fb7ab`](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/runs/46584933164): 91 unit and 306 integration tests, typechecks and builds passed. Local production Docker rebuild passed, with 10 fresh migrations, 37/37 smoke checks and Swagger `404`. |
+| Deployment | Existing Vercel frontend responds over HTTPS. API health on that origin returns `404`. Render sign-in and access to a Free Neon organization are needed for a dedicated demo API and database. Vercel requests the existing project's owner authorization. Provider details and the live checklist are in [DEPLOYMENT.md](../../DEPLOYMENT.md). |
+
+## Previous state (2026-12-01) — backend expansion, Waves A–E
 
 | Item | State |
 |---|---|

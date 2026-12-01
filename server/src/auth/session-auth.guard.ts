@@ -10,7 +10,7 @@ import { AuthService, type PublicUser } from "./auth.service.js";
 
 export const SESSION_COOKIE = "leaf_root_session";
 
-export type AuthenticatedRequest = Request & { auth: { user: PublicUser; token: string } };
+export type AuthenticatedRequest = Request & { auth: { user: PublicUser; token: string; sessionId: string } };
 
 /** Bearer header wins over the cookie so native clients are never confused by stale cookies. */
 export function extractSessionToken(request: Pick<Request, "headers">): string | undefined {
@@ -44,7 +44,7 @@ export class SessionAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const token = extractSessionToken(request);
     if (!token) throw new UnauthorizedException();
-    request.auth = { user: await this.authService.getUser(token), token };
+    request.auth = { ...(await this.authService.authenticate(token)), token };
     return true;
   }
 }

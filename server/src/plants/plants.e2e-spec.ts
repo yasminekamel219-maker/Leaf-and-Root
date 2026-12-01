@@ -287,24 +287,28 @@ describe("plants API: authentication, create, list, detail", () => {
   });
 
   describe("scope guard rails", () => {
-    it("exposes no DELETE operation and leaves the plant in place", async () => {
-      const plant = await seed(alice.id, { name: "Undeletable" });
+    it("DELETE is a soft delete: the row stays in the database with deletedAt set", async () => {
+      const plant = await seed(alice.id, { name: "Soft" });
       const response = await api(`/plants/${plant.id}`, { method: "DELETE", headers: as(alice) });
 
-      expect(response.status).toBe(404);
-      expect(await t.prisma.plant.findUnique({ where: { id: plant.id } })).not.toBeNull();
+      expect(response.status).toBe(204);
+      expect((await t.prisma.plant.findUnique({ where: { id: plant.id } }))?.deletedAt).toBeInstanceOf(Date);
     });
 
-    it("documents exactly the four operations in OpenAPI and no delete", async () => {
+    it("documents exactly the plant operations in OpenAPI (incl. soft delete and restore)", async () => {
       const response = await fetch(`${t.baseUrl}/api/docs-json`);
       const document = (await response.json()) as {
         paths: Record<string, Record<string, { responses?: Record<string, unknown> }>>;
       };
-      const plantPaths = Object.keys(document.paths).filter((path) => path.startsWith("/api/v1/plants"));
+      // Nested care-task routes are covered by the global inventory in app.e2e-spec.ts.
+      const plantPaths = Object.keys(document.paths).filter(
+        (path) => path.startsWith("/api/v1/plants") && !path.includes("/care-tasks"),
+      );
 
-      expect(plantPaths.sort()).toEqual(["/api/v1/plants", "/api/v1/plants/{id}"]);
+      expect(plantPaths.sort()).toEqual(["/api/v1/plants", "/api/v1/plants/{id}", "/api/v1/plants/{id}/restore"]);
       expect(Object.keys(document.paths["/api/v1/plants"]!).sort()).toEqual(["get", "post"]);
-      expect(Object.keys(document.paths["/api/v1/plants/{id}"]!).sort()).toEqual(["get", "patch"]);
+      expect(Object.keys(document.paths["/api/v1/plants/{id}"]!).sort()).toEqual(["delete", "get", "patch"]);
+      expect(Object.keys(document.paths["/api/v1/plants/{id}/restore"]!)).toEqual(["post"]);
       expect(Object.keys(document.paths["/api/v1/plants/{id}"]!.get!.responses!)).toEqual(
         expect.arrayContaining(["200", "401", "404"]),
       );

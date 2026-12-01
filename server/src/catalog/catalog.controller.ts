@@ -11,6 +11,8 @@ import {
   ApiUnprocessableEntityResponse,
 } from "@nestjs/swagger";
 import { AdminOnly } from "../auth/auth.decorators.js";
+import type { PublicUser } from "../auth/auth.service.js";
+import { CurrentUser } from "../auth/session-auth.guard.js";
 import {
   dateProp,
   envelopeOf,
@@ -110,8 +112,8 @@ export class CatalogAdminController {
   @ApiCreatedResponse({ schema: envelopeOf("category", categorySchema) })
   @ApiConflictResponse({ description: "CATEGORY_NAME_TAKEN", schema: rejectedResponse.schema })
   @ApiUnprocessableEntityResponse(rejectedResponse)
-  async createCategory(@Body() body: unknown) {
-    return { data: { category: await this.catalog.createCategory(parseBody(createCategorySchema, body)) } };
+  async createCategory(@CurrentUser() admin: PublicUser, @Body() body: unknown) {
+    return { data: { category: await this.catalog.createCategory(admin.id, parseBody(createCategorySchema, body)) } };
   }
 
   @Patch("categories/:id")
@@ -121,8 +123,8 @@ export class CatalogAdminController {
   @ApiNotFoundResponse(notFound("Category"))
   @ApiConflictResponse({ description: "CATEGORY_NAME_TAKEN", schema: rejectedResponse.schema })
   @ApiUnprocessableEntityResponse(rejectedResponse)
-  async updateCategory(@Param("id") id: string, @Body() body: unknown) {
-    return { data: { category: await this.catalog.updateCategory(id, parseBody(updateCategorySchema, body)) } };
+  async updateCategory(@CurrentUser() admin: PublicUser, @Param("id") id: string, @Body() body: unknown) {
+    return { data: { category: await this.catalog.updateCategory(admin.id, id, parseBody(updateCategorySchema, body)) } };
   }
 
   @Delete("categories/:id")
@@ -134,8 +136,8 @@ export class CatalogAdminController {
   @ApiNoContentResponse({ description: "Deleted" })
   @ApiNotFoundResponse(notFound("Category"))
   @ApiConflictResponse({ description: "CATEGORY_IN_USE", schema: rejectedResponse.schema })
-  async deleteCategory(@Param("id") id: string) {
-    await this.catalog.deleteCategory(id);
+  async deleteCategory(@CurrentUser() admin: PublicUser, @Param("id") id: string) {
+    await this.catalog.deleteCategory(admin.id, id);
   }
 
   @Get("products")
@@ -160,8 +162,8 @@ export class CatalogAdminController {
   @ApiBody({ schema: toOpenApiSchema(createProductSchema) })
   @ApiCreatedResponse({ schema: envelopeOf("product", adminProductSchema) })
   @ApiUnprocessableEntityResponse({ description: "VALIDATION_ERROR or UNKNOWN_CATEGORY", schema: rejectedResponse.schema })
-  async createProduct(@Body() body: unknown) {
-    return { data: { product: await this.catalog.createProduct(parseBody(createProductSchema, body)) } };
+  async createProduct(@CurrentUser() admin: PublicUser, @Body() body: unknown) {
+    return { data: { product: await this.catalog.createProduct(admin.id, parseBody(createProductSchema, body)) } };
   }
 
   @Patch("products/:id")
@@ -170,8 +172,8 @@ export class CatalogAdminController {
   @ApiOkResponse({ schema: envelopeOf("product", adminProductSchema) })
   @ApiNotFoundResponse(notFound("Product"))
   @ApiUnprocessableEntityResponse({ description: "VALIDATION_ERROR or UNKNOWN_CATEGORY", schema: rejectedResponse.schema })
-  async updateProduct(@Param("id") id: string, @Body() body: unknown) {
-    return { data: { product: await this.catalog.updateProduct(id, parseBody(updateProductSchema, body)) } };
+  async updateProduct(@CurrentUser() admin: PublicUser, @Param("id") id: string, @Body() body: unknown) {
+    return { data: { product: await this.catalog.updateProduct(admin.id, id, parseBody(updateProductSchema, body)) } };
   }
 
   @Delete("products/:id")
@@ -183,7 +185,7 @@ export class CatalogAdminController {
   @ApiNoContentResponse({ description: "Deleted" })
   @ApiNotFoundResponse(notFound("Product"))
   @ApiConflictResponse({ description: "PRODUCT_IN_USE", schema: rejectedResponse.schema })
-  async deleteProduct(@Param("id") id: string) {
-    await this.catalog.deleteProduct(id);
+  async deleteProduct(@CurrentUser() admin: PublicUser, @Param("id") id: string) {
+    await this.catalog.deleteProduct(admin.id, id);
   }
 }

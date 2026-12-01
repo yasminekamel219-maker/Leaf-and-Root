@@ -12,7 +12,8 @@ AppModule
 ├─ PrismaModule (global)          the only database access point
 ├─ AuthModule                     register · login · logout · me · SessionAuthGuard
 ├─ UsersModule  ──imports──▶ AuthModule   profile read/update · admin: read-only user list
-├─ PlantsModule ──imports──▶ AuthModule   plants: create · list · view · update (no delete)
+├─ PlantsModule ──imports──▶ AuthModule   plants: CRUD (soft delete + restore)
+├─ CareModule                             manual care tasks for own plants
 ├─ CatalogModule                          public categories/products · admin catalogue CRUD
 ├─ BlogsModule                            public published articles · admin authoring
 ├─ CommunityModule ──▶ NotificationsModule   posts · comments · provisional likes
@@ -103,7 +104,9 @@ in code and covered by integration tests:
 - No role bypass: an `ADMIN` gets the same 404 for other users' plants.
 - The foreign key `Plant.userId → User.id` is `ON DELETE RESTRICT`: a user who owns plants cannot be deleted
   until an account-deletion and retention policy is approved (D7). No user-deletion endpoint exists today.
-- No `DELETE /plants/:id` exists (PM-6). The field set and limits are provisional engineering assumptions;
+- `DELETE /plants/:id` is a **provisional soft delete** (`deletedAt`), restorable with `POST /plants/:id/restore`;
+  every plant and care-task query includes `deletedAt IS NULL` via the shared `ownedPlantWhere()` (PM-6).
+  The field set and limits are provisional engineering assumptions;
   see [04-plant-management-decision-review.md](04-plant-management-decision-review.md).
 
 ## Security controls
@@ -149,7 +152,7 @@ there is no floating-point arithmetic on prices or totals.
 Emails are lower-cased and trimmed before storage, so uniqueness is case-insensitive.
 
 `Plant` is a **provisional** model: the field set and the length limits are engineering assumptions, not
-product-owner-approved requirements. There is no `deletedAt` (soft deletion is not approved), the `notes`
+product-owner-approved requirements. `deletedAt` implements the provisional soft delete (no purge), the `notes`
 limit is enforced by validation rather than the column type, and `Plant.userId` uses `ON DELETE RESTRICT`
 (not `CASCADE`) until an account-deletion and retention policy exists. Relationships: one `User` has many
 `Session`s (deleted with the user) and many `Plant`s (they block deleting the user).
@@ -186,8 +189,11 @@ fork's `development` on 2026-11-24, and CI run
 head `fc09ce8` **passed**. The Waves A–E commits were pushed on 2026-12-01 (head `2a8056b`) and CI run
 [46569118248](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/runs/46569118248) **passed**: `check` (87 unit tests, typecheck, web and API builds) and
 `api-integration` (249 tests on a fresh PostgreSQL 17 service database with all 7 migrations). Upstream `main`
-(`yasminekamel219-maker/Leaf-and-Root`) has **not** received any of this work; upstream PR 1 from the
-fork's `development` is open and was converted to **draft** before this push; pushing `development` updates it.
+(`yasminekamel219-maker/Leaf-and-Root`) received Waves A–E when its owner merged upstream PR 1 on 2026-12-01
+(merge `6edc3ca`). Waves 1–7 passed fork CI at `0b2fea1` and `c3fb7ab` (91 unit, 306 integration),
+and are open for maintainer review in [upstream PR #2](https://github.com/yasminekamel219-maker/Leaf-and-Root/pull/2).
+The integration harness applies all 10 migrations on the PostgreSQL 17 service. Vercel's authorization
+check is independent of both GitHub Actions jobs. See [fork CI](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/runs/46584933164).
 
 Historical snapshot (before the merge): run 45321864482 on the then-draft fork PR #3 (head `fa734fc`): 79 unit
 and 114 integration tests passed; foundation-only run 45311513292 (head `799da46`): 30 unit and 51
@@ -208,17 +214,22 @@ are open questions for the product owner, not requirements.
 
 ## Deployment prerequisites
 
-No deployment has been performed or configured. Facts about the current code that any deployment must
-account for (hosting choice and topology are decision D11):
+**Deployment-ready, not deployed.** The chosen zero-cost topology (Vercel Hobby → same-origin `/api` rewrite →
+Render Free Docker service → Neon Free PostgreSQL) and the full procedure are in
+[DEPLOYMENT.md](../../DEPLOYMENT.md). Facts about the code that any deployment must account for:
 
-- **No Dockerfile or deployment manifest** exists for the API; only `compose.yaml` for local PostgreSQL.
+- **Container**: `server/Dockerfile` (multi-stage, production dependencies only, non-root, healthcheck,
+  `UV_THREADPOOL_SIZE=2`); built and smoke-tested locally against a fresh database (37/37 checks).
 - **Migrations are a separate step**: the app does not migrate on boot. Run `pnpm --dir server db:deploy`
   against the target database before starting a new version.
 - **Required environment**: `DATABASE_URL`; set `NODE_ENV=production` (Secure cookie, Swagger off by
   default), an explicit `CORS_ALLOWED_ORIGINS` if a browser app on another origin calls the API, and review `LOG_LEVEL`.
-- **HTTPS**: the `Secure` cookie requires HTTPS end to end; this was not exercised in testing.
-- **Reverse proxy**: `trust proxy` is not configured, so behind a proxy every client appears with the proxy's
-  IP and the per-IP rate limit would apply to everyone together.
+- **HTTPS**: the `Secure` cookie requires HTTPS end to end; the platforms provide it, but this was not
+  exercised live. A remote production `DATABASE_URL` must use `sslmode=require` (enforced at boot).
+- **Reverse proxy**: `TRUST_PROXY` (default `0`) sets how many proxy hops are trusted for the client IP. With
+  `0`, every client behind a proxy shares the proxy's IP for rate limits; the right value must be measured
+  after deployment (DEPLOYMENT.md §7). Spoofed `X-Forwarded-For` is ignored at `0` (tested).
+- **Port and pool**: `PORT` (set by the host) wins over `API_PORT`; `DATABASE_POOL_MAX` caps connections.
 - **Rate-limit counters are in memory** and per process; multiple instances would not share them.
 - **Database**: PostgreSQL 17 is what was tested; backups, connection limits and credentials management are open.
 - **Hashing cost**: about 64 MiB of memory per concurrent password hash; size the host accordingly.

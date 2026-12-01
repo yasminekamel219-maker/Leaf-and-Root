@@ -2,14 +2,16 @@
 
 Leaf & Root is a graduation-project web app for plant care: identify a plant, get care guidance,
 keep routines, and browse a community and a small marketplace. This repository holds the React
-frontend and the first slice of the NestJS backend.
+frontend and the NestJS backend.
 
-> **Honest status (2026-12-01):** the frontend is mostly a static prototype. The backend implements
-> accounts, a provisional plant subset (no delete), minimal admin authorization, a catalogue
-> (categories, products), blogs, community posts/comments/likes, a cart, orders **without payment**, and
-> in-app notifications. **AI analysis, chatbot, IoT monitoring and plant-care reminders have no backend**,
-> and **no frontend screen uses any API beyond login/sign-up**. The newest backend work (Waves A–E) is
-> on fork `development` (head `2a8056b`) and **CI-verified** (run 46569118248); the upstream PR is a draft.
+> **Status (2026-12-01, Cairo):** the frontend is mostly a static prototype. The backend implements
+> accounts (incl. session management and password change), provisional plant management (incl. reversible
+> soft delete), manual care tasks with history, minimal admin authorization with an append-only audit trail,
+> a catalogue, blogs, community posts/comments/likes, a cart, orders **without payment**, and in-app
+> notifications. **AI analysis, chatbot and IoT monitoring are not available** (the API answers an explicit
+> `503 *_NOT_CONFIGURED`), there are no plant-care reminders, and **no frontend screen uses any API beyond
+> login/sign-up**. The public frontend currently serves the prototype. A live API and database are pending
+> provider setup. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## What exists today
 
@@ -18,7 +20,7 @@ frontend and the first slice of the NestJS backend.
 | Frontend (`src/`) | Prototype, mostly static | Home, About, Plant Care & AI (+ identify/health/care/monitoring), Marketplace, Community, Blogs, Help/Privacy/Terms. Content comes from static data in `src/data/siteData.ts`. |
 | Frontend ↔ backend | Login and sign-up only | `src/pages/AuthPages.tsx` calls `POST /api/v1/auth/login` and `/register`. The UI has no logout, profile or session-aware screens. `PlantCareAiPage.tsx` calls `POST /api/photo-submissions`, which **does not exist** on the backend. |
 | Backend (`server/`) | See module status below | NestJS 12, Prisma 7, PostgreSQL 17, REST under `/api/v1`, Swagger at `/api/docs`. |
-| CI | Green on the fork's `development` at `fc09ce8` (run 45323131949; the three earlier fork PRs were merged there on 2026-11-24). Waves A–E pushed on 2026-12-01 (head `2a8056b`): CI run [46569118248](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/runs/46569118248) **passed** (87 unit, 249 integration). Upstream `main` has none of the backend work | GitHub Actions: build/typecheck/unit job and a PostgreSQL integration-test job. See [server/docs/architecture.md](server/docs/architecture.md#ci-github-actions). |
+| CI and delivery | Fork validation at `c3fb7ab` [passed](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/runs/46584933164) (91 unit, 306 integration). Upstream PR #1 delivered Waves A–E. [Upstream PR #2](https://github.com/yasminekamel219-maker/Leaf-and-Root/pull/2) carries Waves 1–7 for maintainer review. | [Latest fork CI](https://github.com/abdalrahmansaqr1/Leaf-and-Root/actions/workflows/ci.yml?query=branch%3Adevelopment) · [CI details](server/docs/architecture.md#ci-github-actions) |
 
 ### Module status
 
@@ -28,14 +30,18 @@ frontend and the first slice of the NestJS backend.
 | User profile (`/users/me`, name only) | **Completed** |
 | Health check (`GET /health`) | **Completed** |
 | Plant management: add, list, view, edit | **Implemented, provisional** – fields and limits are engineering assumptions; merged into fork `development`, CI green |
-| Plant deletion | **Blocked** – hard vs soft delete not approved ([PM-6](server/docs/assumptions-and-pending-decisions.md)); no endpoint exists |
+| Plant deletion | **Provisional** – reversible soft delete + restore; hard deletion/retention still pending ([PM-6](server/docs/assumptions-and-pending-decisions.md)) |
+| Plant care tasks (manual, with completion history) | **Implemented, provisional** – no recurrence, reminders or AI advice |
+| Account security: list/revoke sessions, change password | **Implemented** – no email verification or password reset (no email provider) |
+| Admin audit trail | **Implemented** – append-only (DB trigger), read-only admin route |
+| Deployment (Docker image, Render/Vercel/Neon config, smoke test) | **Deployment-ready, not deployed** |
 | Admin authorization (`/admin/*`, read-only user list) | **Implemented, minimal** – role checked per request; no admin creation/promotion API (pending C-5) |
 | Catalogue: categories, products (public browse + admin CRUD) | **Implemented, provisional** – integer prices, one currency, no stock/images |
 | Blogs (admin authoring, public published articles) | **Implemented, provisional** |
 | Community: posts, comments, likes | **Implemented, provisional** – authenticated-only; "like" is an assumed interaction; no deletion/moderation |
 | Cart and orders (+ admin order management) | **Implemented without payment/shipping** – provisional status transitions |
 | In-app notifications (order and comment events) | **Implemented**; no email/push, no reminders |
-| Care tasks, watering reminders | Blocked: no approved rules (PM-3, PM-7, N-2) |
+| Care-task recurrence and watering reminders | Pending scheduling and notification rules (PM-3, PM-7, N-2) |
 | Photo submission, AI analysis, chatbot | Blocked: no provider contract (D12, D14, AI-1) |
 | IoT / sensors | Blocked: no device protocol or sample payloads (D14, IOT-1) |
 | Email verification, password reset, OAuth, full RBAC | Pending decisions |
@@ -101,6 +107,8 @@ Full backend setup, environment variables, migrations and troubleshooting: [serv
 | Topic | Canonical document |
 |---|---|
 | Backend setup, env vars, migrations, tests, layout | [server/README.md](server/README.md) |
+| Zero-cost deployment (Vercel Hobby + Render Free + Neon Free); deployment-ready, **not deployed** | [DEPLOYMENT.md](DEPLOYMENT.md) |
+| AI and IoT integration contracts (proposal) | [server/docs/ai-iot-integration-contracts.md](server/docs/ai-iot-integration-contracts.md) |
 | Architecture, auth/session flow, ownership, security controls, data model, CI, deployment prerequisites, AI/IoT boundaries | [server/docs/architecture.md](server/docs/architecture.md) |
 | Endpoints and error contract (Swagger is the machine-readable source) | [server/docs/api-contracts.md](server/docs/api-contracts.md) |
 | Security review and known risks | [server/docs/02-security-review.md](server/docs/02-security-review.md) |

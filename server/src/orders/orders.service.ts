@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import type { Prisma } from "../generated/prisma/client.js";
 import { type PaginationQuery, requireUuid, STORE_CURRENCY } from "../common/query.js";
+import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { type AdminListOrdersQuery, canTransition, type OrderStatusValue } from "./order-status.js";
@@ -36,6 +37,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -114,7 +116,7 @@ export class OrdersService {
    * Admin status change under the provisional transition table. The update is conditional on the
    * status the decision was based on, so two concurrent changes cannot both apply.
    */
-  async updateStatus(id: string, to: OrderStatusValue) {
+  async updateStatus(actorId: string, id: string, to: OrderStatusValue) {
     const current = await this.getAny(id);
     if (!canTransition(current.status, to)) {
       throw new ConflictException({
@@ -128,6 +130,13 @@ export class OrdersService {
         throw new ConflictException({ code: "STATUS_CHANGED", message: "The order changed meanwhile; reload and retry" });
       }
       await this.notifications.orderStatusChanged(tx, { id: current.id, userId: current.user.id, status: to });
+      await this.audit.record(tx, {
+        actorId,
+        action: "order.status_change",
+        entityType: "Order",
+        entityId: current.id,
+        metadata: { from: current.status, to },
+      });
     });
     return this.getAny(id);
   }

@@ -101,3 +101,37 @@ unit and PostgreSQL integration suites ([server README](../README.md#tests)); CI
 Still open (unchanged by this work; no production change made): in-memory rate-limit counters, unset
 `trust proxy` (D11), production HTTPS validation, argon2id decision (D10), retention policies (D7, CM-2,
 N-3), admin promotion policy and audit trail (C-5). Admin actions are not audit-logged yet.
+
+## 6. Account security additions (2026-12-02)
+
+- Session management: list/revoke own sessions and revoke-others; ids only, never tokens or hashes; scoped by
+  user id in the delete query (another user's id → 404). Evidence: `account-security.e2e-spec.ts`.
+- Password change: verifies the current password with the existing scrypt verifier (legacy-parameter hashes
+  still verify), stores a new hash with the current parameters, and revokes every other session in the same
+  transaction. A dedicated per-IP throttle (`passwordChange`, limit `AUTH_RATE_LIMIT_IP` per 15 min) bounds
+  current-password guessing from a stolen session; tested to return 429 after the limit.
+- Not changed: scrypt remains (argon2id decision D10 open; switching would need a dual-verify migration path).
+- Not implemented on purpose: password reset and email verification (no email provider; nothing pretends to send).
+
+## 7. Admin audit trail and follow-up hardening (2026-12-02)
+
+- `AuditLog` rows are written inside the admin change's transaction (catalogue, blogs, order status), contain
+  only business metadata (no passwords, tokens or emails), are readable only by admins, and cannot be updated
+  or deleted: there is no route, and a PostgreSQL trigger rejects `UPDATE`/`DELETE`. Evidence: `audit.e2e-spec.ts`.
+- An automated review flagged that the password-change throttle was per-IP only (a stolen session plus IP
+  rotation could keep guessing). **Fixed:** a second fixed window of 5 attempts per 15 minutes keyed on the
+  session-token hash; `auth-hardening.e2e-spec.ts` shows `403×5` then `429` with the IP limit raised to 1000.
+- Still open: audit-log retention period, user-management actions (none exist), moderation (CM-2).
+
+## 8. Deployment configuration hardening (2026-12-02)
+
+- `TRUST_PROXY` (default `0`): client IPs come from `X-Forwarded-For` only for an explicit, bounded number of
+  hops; at `0` a forged header cannot dodge or poison rate limits (tested in `deployment-routing.e2e-spec.ts`).
+- Production boot refuses a remote `DATABASE_URL` without `sslmode=require`/`verify-full`; validation errors
+  name the key, never the value (unit-tested).
+- Same-origin rewrite verified locally: host-only `HttpOnly` cookie survives the proxy, logout clears it, and
+  cross-site or unlisted origins still get `403`. CORS stays an explicit allowlist (no wildcard added).
+- Container: non-root user, production dependencies only, no `.env*` in the build context.
+- The local production image returned `404` for Swagger and passed the CSRF and session checks in the
+  smoke suite. The live frontend's API health route still returns `404`, so browser cookie handling,
+  logout invalidation, and the trusted proxy chain remain unverified on the public stack.

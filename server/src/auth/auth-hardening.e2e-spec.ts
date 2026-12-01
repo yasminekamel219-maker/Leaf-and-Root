@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resetEnvCache } from "../config/env.js";
 import { hashPassword } from "./password.js";
-import { jsonRequest, PASSWORD, startTestApp, type TestApp, uniqueEmail } from "../test/http.js";
+import { jsonRequest, PASSWORD, registerUser, startTestApp, type TestApp, uniqueEmail } from "../test/http.js";
 
 /** Starts the real app with temporary rate-limit settings, then restores the environment. */
 async function startWithLimits(limits: { ip: string; account: string }) {
@@ -143,4 +143,57 @@ describe("malformed credentials never cause a server error", () => {
       expect(logout.status).toBe(204);
     },
   );
+});
+
+describe("password-change window", () => {
+  let t: TestApp;
+  let restore: () => void;
+
+  beforeAll(async () => {
+    ({ t, restore } = await startWithLimits({ ip: "3", account: "1000" }));
+  });
+  afterAll(async () => {
+    await t.close();
+    restore();
+  });
+
+  it("throttles repeated current-password guesses from one client", async () => {
+    const user = await registerUser(t.baseUrl, "Guess Target");
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await jsonRequest(t.baseUrl, "/api/v1/auth/password", {
+        body: { currentPassword: `wrong guess ${attempt}`, newPassword: "irrelevant new passphrase" },
+        headers: { cookie: user.cookie },
+      });
+      statuses.push(response.status);
+    }
+    expect(statuses).toEqual([403, 403, 403, 429, 429]);
+  });
+});
+
+describe("password-change window per session", () => {
+  let t: TestApp;
+  let restore: () => void;
+
+  beforeAll(async () => {
+    // High IP limit isolates the fixed per-session window (5 per 15 minutes).
+    ({ t, restore } = await startWithLimits({ ip: "1000", account: "1000" }));
+  });
+  afterAll(async () => {
+    await t.close();
+    restore();
+  });
+
+  it("limits guesses from one session even when the client IP limit is not reached", async () => {
+    const user = await registerUser(t.baseUrl, "Session Guess Target");
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 7; attempt += 1) {
+      const response = await jsonRequest(t.baseUrl, "/api/v1/auth/password", {
+        body: { currentPassword: `wrong guess ${attempt}`, newPassword: "irrelevant new passphrase" },
+        headers: { cookie: user.cookie },
+      });
+      statuses.push(response.status);
+    }
+    expect(statuses).toEqual([403, 403, 403, 403, 403, 429, 429]);
+  });
 });

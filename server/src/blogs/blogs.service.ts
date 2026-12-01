@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import type { Prisma } from "../generated/prisma/client.js";
 import { isPrismaError, type PaginationQuery, requireUuid } from "../common/query.js";
+import { AuditService } from "../audit/audit.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import type { AdminListBlogsQuery, CreateBlogInput, UpdateBlogInput } from "./blogs.schemas.js";
 
@@ -26,7 +27,10 @@ const NOT_FOUND = "Blog post not found";
  */
 @Injectable()
 export class BlogsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async listPublished({ limit, offset }: PaginationQuery) {
     const where = { status: "PUBLISHED" } as const;
@@ -74,11 +78,21 @@ export class BlogsService {
   create(authorId: string, input: CreateBlogInput) {
     const publishedAt = input.status === "PUBLISHED" ? new Date() : null;
     return this.write(() =>
-      this.prisma.blogPost.create({ data: { ...input, publishedAt, authorId }, select: fullSelect }),
+      this.prisma.$transaction(async (tx) => {
+        const post = await tx.blogPost.create({ data: { ...input, publishedAt, authorId }, select: fullSelect });
+        await this.audit.record(tx, {
+          actorId: authorId,
+          action: "blog.create",
+          entityType: "BlogPost",
+          entityId: post.id,
+          metadata: { slug: post.slug, status: post.status },
+        });
+        return post;
+      }),
     );
   }
 
-  async update(id: string, input: UpdateBlogInput) {
+  async update(actorId: string, id: string, input: UpdateBlogInput) {
     const current = await this.get(id);
     const publishedAt =
       input.status === undefined || input.status === current.status
@@ -87,7 +101,18 @@ export class BlogsService {
           ? new Date()
           : null;
     return this.write(() =>
-      this.prisma.blogPost.update({ where: { id: current.id }, data: { ...input, publishedAt }, select: fullSelect }),
+      this.prisma.$transaction(async (tx) => {
+        const post = await tx.blogPost.update({ where: { id: current.id }, data: { ...input, publishedAt }, select: fullSelect });
+        // Field names only: article bodies can be long and are already stored on the post itself.
+        await this.audit.record(tx, {
+          actorId,
+          action: "blog.update",
+          entityType: "BlogPost",
+          entityId: post.id,
+          metadata: { fields: Object.keys(input), statusFrom: current.status, statusTo: post.status },
+        });
+        return post;
+      }),
     );
   }
 

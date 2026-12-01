@@ -132,8 +132,8 @@ export class OrdersAdminController {
   @ApiNotFoundResponse(notFound)
   @ApiConflictResponse({ description: "INVALID_STATUS_TRANSITION or STATUS_CHANGED", schema: rejectedResponse.schema })
   @ApiUnprocessableEntityResponse(rejectedResponse)
-  async updateStatus(@Param("id") id: string, @Body() body: unknown) {
+  async updateStatus(@CurrentUser() admin: PublicUser, @Param("id") id: string, @Body() body: unknown) {
     const { status } = parseBody(updateOrderStatusSchema, body);
-    return { data: { order: await this.orders.updateStatus(id, status) } };
+    return { data: { order: await this.orders.updateStatus(admin.id, id, status) } };
   }
 }

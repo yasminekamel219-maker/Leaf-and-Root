@@ -15,6 +15,16 @@ const origin = z.string().refine(
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
+  /** Set by hosting platforms such as Render; when present it wins over API_PORT. */
+  PORT: z.coerce.number().int().min(1).max(65_535).optional(),
+  /**
+   * Number of reverse-proxy hops in front of the API whose X-Forwarded-For entries are trusted for the
+   * client IP (rate limiting). 0 (default) trusts none, so a client cannot spoof its IP. Set it only to
+   * the measured hop count of the real deployment.
+   */
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+  /** Maximum PostgreSQL connections per API process (keep small on free tiers). */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -45,13 +55,38 @@ const envSchema = z.object({
     .transform((value) => (value === undefined ? undefined : value === "true")),
 });
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/** A production database on another host must use TLS (e.g. Neon: `?sslmode=require`). */
+function requiresTls(env: { NODE_ENV: string; DATABASE_URL: string }): boolean {
+  if (env.NODE_ENV !== "production") return false;
+  let url: URL;
+  try {
+    url = new URL(env.DATABASE_URL);
+  } catch {
+    return false; // the URL format itself is already validated by the field schema
+  }
+  if (LOCAL_HOSTS.has(url.hostname)) return false;
+  return !["require", "verify-ca", "verify-full"].includes(url.searchParams.get("sslmode") ?? "");
+}
+
+const checkedEnvSchema = envSchema.superRefine((env, context) => {
+  if (requiresTls(env)) {
+    context.addIssue({
+      code: "custom",
+      path: ["DATABASE_URL"],
+      message: "a remote production database must set sslmode=require (or verify-full)",
+    });
+  }
+});
+
 export type Env = Omit<z.infer<typeof envSchema>, "SWAGGER_ENABLED"> & {
   SWAGGER_ENABLED: boolean;
 };
 
 /** Validates configuration and fails fast. Error text names keys only, never values. */
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
-  const result = envSchema.safeParse(source);
+  const result = checkedEnvSchema.safeParse(source);
   if (!result.success) {
     const problems = result.error.issues
       .map((issue) => `  - ${issue.path.join(".") || "(root)"}: ${issue.message}`)

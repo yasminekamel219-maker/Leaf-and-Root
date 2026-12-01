@@ -18,6 +18,8 @@ export async function createApp(): Promise<INestApplication> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix(API_PREFIX);
+  // Only an explicitly configured number of proxy hops is trusted for the client IP (rate limits).
+  if (env.TRUST_PROXY > 0) app.getHttpAdapter().getInstance().set("trust proxy", env.TRUST_PROXY);
 
   app.useSecurityHeaders(
     // Swagger UI needs inline scripts/styles; it is off by default in production.

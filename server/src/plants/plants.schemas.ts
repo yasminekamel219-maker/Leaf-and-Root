@@ -38,6 +38,8 @@ export const listPlantsQuerySchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
     offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+    /** `true` lists the caller's soft-deleted plants (to find what can be restored). */
+    deleted: z.enum(["true"]).transform(() => true).optional(),
   })
   .strict();
 

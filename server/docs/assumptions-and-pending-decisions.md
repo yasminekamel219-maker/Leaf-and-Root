@@ -43,7 +43,7 @@ Confirmed by the session brief and/or visible in the frontend UI:
 | P17 | Plant length limits: name ≤ 80, species ≤ 120, location ≤ 80, notes ≤ 1000 (notes limit enforced by validation, column is `text`); text trimmed; empty string invalid, `null` = no value / clears | `plants.schemas.ts` | Low |
 | P18 | Plant list: `limit` 1–100 (default 50), `offset` ≥ 0, newest first (`createdAt` desc, `id` asc), `meta.total` | `plants.schemas.ts`, `plants.service.ts` | Low |
 | P19 | A missing plant, another user's plant and a malformed id all return the same 404; `ADMIN` has no ownership bypass | `plants.service.ts` | Low |
-| P20 | `Plant.userId` is `ON DELETE RESTRICT` (not `CASCADE`) and there is no `deletedAt`, until PM-6 and D7 are decided | `schema.prisma`, migration `add_plant` | Low–medium |
+| P20 | `Plant.userId` is `ON DELETE RESTRICT` (not `CASCADE`) and plant deletion is a reversible soft delete (`deletedAt`, P34), until PM-6 and D7 are decided | `schema.prisma`, migration `add_plant` | Low–medium |
 
 | P21 | Admin = stored `role = ADMIN`, re-checked from the database on every admin request; admins are created only by an operator database update (no API) | `auth/admin.guard.ts` | Low |
 | P22 | Single store currency `USD`; prices are integer minor units (`priceCents`); no tax, shipping or discounts | `common/query.ts` (`STORE_CURRENCY`), `catalog/` | Low–medium (multi-currency needs a column) |
@@ -57,6 +57,12 @@ Confirmed by the session brief and/or visible in the frontend UI:
 | P30 | Checkout takes no client input, snapshots name and unit price per line, totals ≤ 2,000,000,000 minor units, empties the cart in the same transaction; orders are never deleted | `orders/orders.service.ts` | Low |
 | P31 | Order lifecycle PLACED→PROCESSING→SHIPPED→DELIVERED, CANCELLED from PLACED/PROCESSING; admin-only changes; no status implies payment | `orders/order-status.ts` | Low (one constant) |
 | P32 | Notifications are in-app only, created transactionally from order-placed, order-status-changed and post-commented events, deduplicated by key, never fabricated or backfilled; read state per notification | `notifications/` | Low |
+| P33 | Care tasks are manual and user-entered: provisional type list, user-given `dueAt` (explicit offset, stored UTC), complete-once, completed tasks immutable (the care history), no recurrence/reminders/AI advice | `care/` | Low |
+| P34 | Plant delete = owner-only soft delete (`deletedAt`); hidden from all plant and care-task routes; listed via `GET /plants?deleted=true`; restorable; care tasks kept; no purge | `plants/`, migration `plant_soft_delete` | Low (reversible) |
+| P35 | Password change requires the current password, reuses the 10–128 rule, must differ, revokes all other sessions atomically, keeps the caller's session; wrong current password = 403; throttled per IP with `AUTH_RATE_LIMIT_IP` per 15 min | `auth/account-security.controller.ts` | Low |
+| P36 | Session list shows only id/createdAt/expiresAt/current (no device or IP metadata is stored) | `auth.service.ts` | Low (adding device labels needs a migration and a privacy decision) |
+| P37 | Admin audit trail covers catalogue, blog and order-status changes; metadata = business fields only; kept indefinitely (no retention rule yet); append-only via DB trigger | `audit/`, migration `add_audit_log` | Low |
+| P38 | Password change also has a fixed per-session window (5 per 15 min, keyed on the session-token hash) besides the per-IP window | `auth-rate-limit.ts` | Low |
 
 ## C. Pending decisions (need product/owner input; **not implemented**)
 
@@ -91,7 +97,7 @@ corresponding Plant operation can be implemented.
 | PM-3 | Care tasks and scheduling | Undefined in requirements | Defer; no schedule fields on `Plant` | No |
 | PM-4 | Care history and retention | Undefined; depends on PM-3, D7 | Defer | No |
 | PM-5 | Plant photos | Undefined; see D12 | No image field; no arbitrary URLs | No |
-| PM-6 | Deletion semantics (hard vs soft; retention) | Operation per brief; semantics **not approved** | Engineering leaning: hard delete, **not approved**; alternatives in the review. `DELETE /plants/:id` is **not implemented** | **Only the delete operation** (create/list/view/edit are implemented, provisionally) |
+| PM-6 | Deletion semantics (hard vs soft; retention) | Operation per brief; semantics **not approved** | **Provisional reversible soft delete implemented (P34)**; hard deletion, purge timing and account-level retention still need product approval | No longer blocks the operation; blocks any irreversible purge |
 | PM-7 | Notifications / reminders | Separate capability | Out of scope | No |
 | PM-8 | Device-to-plant mapping | Separate capability; undefined | Out of scope; stable `Plant.id` | No |
 | PM-F | Definition of "basic information" (Plant fields) | Undefined in requirements. **Provisionally accepted by the team** as an engineering assumption: `name` required; `species`, `location`, `notes` optional. Not final product-owner approval | Implemented provisionally (P16, P17); final confirmation pending | No |
@@ -121,9 +127,13 @@ corresponding Plant operation can be implemented.
 
 | # | Decision / missing input | Why nothing was built |
 |---|---|---|
-| AI-1 | AI provider or model service, request/response contract, sync vs async, photo storage and limits, chatbot answer policy and retention | Storing analysis requests or chat messages without a real answering service would only produce empty or fabricated results |
-| IOT-1 | Device protocol, device identity/authentication, sample payloads, units, sampling rate, retention | No device or sample payload exists in the repository; inventing a contract would mislead the hardware team |
-| CARE-1 | Manual care-task types and scheduling rules | Not specified (PM-3, PM-4, N-2) |
+| AI-1 | AI provider or model service, request/response contract, sync vs async, photo storage and limits, chatbot answer policy and retention | Storing analysis requests or chat messages without a real answering service would only produce empty or fabricated results. The API now exposes honest `503 *_NOT_CONFIGURED` routes and a status endpoint; the proposed contract is in [ai-iot-integration-contracts.md](ai-iot-integration-contracts.md) |
+| IOT-1 | Device protocol, device identity/authentication, sample payloads, units, sampling rate, retention | No device or sample payload exists in the repository; a **proposed** contract (per-device secret, device↔plant mapping, payload, units, ranges, retention) is in [ai-iot-integration-contracts.md](ai-iot-integration-contracts.md) for the IoT team to confirm |
+| CARE-1 | Care-task types, recurrence and scheduling rules | Manual tasks and completion history are implemented with provisional types. Recurrence and reminder scheduling need product approval (PM-3, PM-4, N-2). |
+
+Frontend work remains open for the authenticated session lifecycle and wiring plant care, community and
+commerce views to `/api/v1`. Flutter still needs to implement the bearer session lifecycle and map the
+versioned API models and errors. See [API contracts](api-contracts.md).
 
 ## D. Unavailable sources
 SRS/PRD, Flutter app spec, AI service spec, IoT/hardware spec, any API design docs, any Figma
